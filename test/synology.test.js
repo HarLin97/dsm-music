@@ -25,6 +25,8 @@ describe('normalizeBase', () => {
   it('空值和非法地址返回空串', () => {
     expect(normalizeBase('')).toBe('')
     expect(normalizeBase('http://')).toBe('')
+    expect(normalizeBase('ftp://nas')).toBe('')
+    expect(normalizeBase('file:///etc/passwd')).toBe('')
   })
 })
 
@@ -39,6 +41,17 @@ describe('apiUrl', () => {
   })
   it('支持 auth.cgi 路径', () => {
     expect(apiUrl('http://nas:5000', 'SYNO.API.Auth', 'login', {}, 6, 'auth.cgi')).toContain('/webapi/auth.cgi')
+  })
+  it('保留反向代理子路径', () => {
+    const u = new URL(apiUrl('https://host/dsm', 'SYNO.AudioStation.Song', 'list'))
+    expect(u.pathname).toBe('/dsm/webapi/entry.cgi')
+  })
+  it('跳过 undefined/null/空参数', () => {
+    const u = new URL(apiUrl('http://nas', 'X', 'm', { a: 1, b: undefined, c: null, d: '' }))
+    expect(u.searchParams.get('a')).toBe('1')
+    expect(u.searchParams.has('b')).toBe(false)
+    expect(u.searchParams.has('c')).toBe(false)
+    expect(u.searchParams.has('d')).toBe(false)
   })
 })
 
@@ -71,6 +84,10 @@ describe('parseLogin / 错误码', () => {
   it('失败响应', () => {
     expect(parseLogin({ success: false, error: { code: 406 } })).toEqual({ ok: false, code: 406 })
   })
+  it('成功但缺少 sid 视为失败', () => {
+    expect(parseLogin({ success: true })).toEqual({ ok: false, code: undefined })
+    expect(parseLogin({ success: true, data: { sid: '' } })).toEqual({ ok: false, code: undefined })
+  })
   it('OTP 与会话错误', () => {
     expect(authErrorText(406)).toBe('需要两步验证码')
     expect(authErrorText(404)).toBe('两步验证码错误')
@@ -92,8 +109,11 @@ describe('会话与封面 URL', () => {
     expect(coverUrl('http://nas', 'album:a1', 160)).toContain('method=getalbumcover')
     expect(coverUrl('http://nas', 'artist:ar1', 600)).toContain('method=getartistcover')
     expect(coverUrl('http://nas', 'song:m1', 1024)).toContain('method=getsongcover')
-    const u = new URL(coverUrl('http://nas', 'album:a1', 160))
-    expect(u.searchParams.get('size')).toBe('small')
+    const sizeOf = (px) => new URL(coverUrl('http://nas', 'album:a1', px)).searchParams.get('size')
+    expect(sizeOf(160)).toBe('small')
+    expect(sizeOf(600)).toBe('medium')
+    expect(sizeOf(1024)).toBe('large')
+    expect(sizeOf(1600)).toBe('original')
     expect(coverUrl('http://nas', '', 160)).toBe('')
   })
 })

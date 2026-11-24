@@ -8,7 +8,10 @@ const DEVICE_NAME = 'DSMusic'
 function normalizeBase(input) {
   let raw = String(input || '').trim()
   if (!raw) return ''
-  if (!/^https?:\/\//i.test(raw)) raw = 'http://' + raw
+  const isHttp = /^https?:\/\//i.test(raw)
+  // 显式写了非 HTTP(S) 协议（ftp://、file:/// 等）直接拒绝，不能当成主机名补 http://
+  if (!isHttp && /^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) return ''
+  if (!isHttp) raw = 'http://' + raw
   let u
   try { u = new URL(raw) } catch { return '' }
   let p = u.pathname.replace(/\/+$/, '')
@@ -54,7 +57,10 @@ function loginParams({ account, password, otp, did, rememberDevice, deviceName =
 function parseLogin(json) {
   if (json && json.success === true) {
     const d = json.data || {}
-    return { ok: true, sid: String(d.sid || ''), did: String(d.did || ''), synotoken: String(d.synotoken || '') }
+    const sid = String(d.sid || '')
+    // 成功标志但缺 sid 无法建立会话，按失败处理
+    if (!sid) return { ok: false, code: json.error?.code }
+    return { ok: true, sid, did: String(d.did || ''), synotoken: String(d.synotoken || '') }
   }
   return { ok: false, code: json && json.error && json.error.code }
 }
