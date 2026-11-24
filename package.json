@@ -10,6 +10,7 @@
     "build": "vite build",
     "start": "vite build && electron .",
     "mock": "node dev/mock-server.js",
+    "mock:dsm": "node dev/mock-dsm.js",
     "lint": "eslint .",
     "test": "vitest run",
     "test:e2e": "vite build && node --test --test-concurrency=1 \"e2e/**/*.test.mjs\"",
