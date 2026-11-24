@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest'
+import syno from '../electron/synology.js'
+
+const {
+  normalizeBase,
+  apiUrl,
+  loginParams,
+  parseLogin,
+  authErrorText,
+  isSessionError,
+  withSession,
+  sessionHeaders,
+  coverUrl,
+} = syno
+
+describe('normalizeBase', () => {
+  it('补全协议、去掉尾部斜杠', () => {
+    expect(normalizeBase('192.168.1.10:5000')).toBe('http://192.168.1.10:5000')
+    expect(normalizeBase('https://nas.example.com/')).toBe('https://nas.example.com')
+  })
+  it('保留反向代理子路径，去掉 /webapi 后缀', () => {
+    expect(normalizeBase('https://host/dsm/')).toBe('https://host/dsm')
+    expect(normalizeBase('https://host/dsm/webapi')).toBe('https://host/dsm')
+  })
+  it('空值和非法地址返回空串', () => {
+    expect(normalizeBase('')).toBe('')
+    expect(normalizeBase('http://')).toBe('')
+  })
+})
+
+describe('apiUrl', () => {
+  it('拼 entry.cgi 并编码参数', () => {
+    const u = new URL(apiUrl('http://nas:5000', 'SYNO.AudioStation.Song', 'list', { offset: 0, limit: 10, keyword: 'a b' }))
+    expect(u.pathname).toBe('/webapi/entry.cgi')
+    expect(u.searchParams.get('api')).toBe('SYNO.AudioStation.Song')
+    expect(u.searchParams.get('version')).toBe('1')
+    expect(u.searchParams.get('method')).toBe('list')
+    expect(u.searchParams.get('keyword')).toBe('a b')
+  })
+  it('支持 auth.cgi 路径', () => {
+    expect(apiUrl('http://nas:5000', 'SYNO.API.Auth', 'login', {}, 6, 'auth.cgi')).toContain('/webapi/auth.cgi')
+  })
+})
+
+describe('loginParams', () => {
+  it('OTP 与 device token', () => {
+    expect(loginParams({ account: 'u', password: 'p', otp: '123456' })).toMatchObject({
+      api: 'SYNO.API.Auth',
+      version: 6,
+      method: 'login',
+      session: 'AudioStation',
+      format: 'sid',
+      enable_syno_token: 'yes',
+      account: 'u',
+      passwd: 'p',
+      otp_code: '123456',
+    })
+    expect(loginParams({ account: 'u', password: 'p', rememberDevice: true })).toMatchObject({
+      enable_device_token: 'yes',
+      device_name: 'DSMusic',
+    })
+    expect(loginParams({ account: 'u', password: 'p', did: 'did_1', rememberDevice: true })).toMatchObject({ device_id: 'did_1' })
+    expect(loginParams({ account: 'u', password: 'p', did: 'did_1' }).enable_device_token).toBeUndefined()
+  })
+})
+
+describe('parseLogin / 错误码', () => {
+  it('成功响应', () => {
+    expect(parseLogin({ success: true, data: { sid: 's', did: 'd', synotoken: 't' } })).toEqual({ ok: true, sid: 's', did: 'd', synotoken: 't' })
+  })
+  it('失败响应', () => {
+    expect(parseLogin({ success: false, error: { code: 406 } })).toEqual({ ok: false, code: 406 })
+  })
+  it('OTP 与会话错误', () => {
+    expect(authErrorText(406)).toBe('需要两步验证码')
+    expect(authErrorText(404)).toBe('两步验证码错误')
+    expect(isSessionError(119)).toBe(true)
+    expect(isSessionError(400)).toBe(false)
+  })
+})
+
+describe('会话与封面 URL', () => {
+  it('withSession 只加 _sid，不改原 URL', () => {
+    const u = new URL(withSession('http://nas/webapi/entry.cgi?api=x', 's1'))
+    expect(u.searchParams.get('_sid')).toBe('s1')
+    expect(u.searchParams.get('api')).toBe('x')
+  })
+  it('sessionHeaders', () => {
+    expect(sessionHeaders('s1', 't1')).toEqual({ Cookie: 'id=s1', 'X-SYNO-TOKEN': 't1' })
+  })
+  it('coverUrl 按类型选方法并映射尺寸', () => {
+    expect(coverUrl('http://nas', 'album:a1', 160)).toContain('method=getalbumcover')
+    expect(coverUrl('http://nas', 'artist:ar1', 600)).toContain('method=getartistcover')
+    expect(coverUrl('http://nas', 'song:m1', 1024)).toContain('method=getsongcover')
+    const u = new URL(coverUrl('http://nas', 'album:a1', 160))
+    expect(u.searchParams.get('size')).toBe('small')
+    expect(coverUrl('http://nas', '', 160)).toBe('')
+  })
+})
