@@ -388,3 +388,18 @@ Genre   = { id, name, trackCount }
 - 渲染进程代码中不出现 `sid`、`SynoToken`、密码。
 - CSP 的网络来源只允许 `dsm:`（图片仍允许 `self/blob/data`）。
 - 界面上不再出现歌词、红心、喜欢的歌曲、最近播放、歌单编辑入口。
+
+## 14. 参考资料
+
+群晖没有完整的 Audio Station 官方 API 文档，以下资料用于确定能力边界，实施时仍需以真实 NAS 响应为准：
+
+- [DSM Login Web API Guide](https://kb.synology.com/en-global/DG/DSM_Login_Web_API_Guide/3) — `SYNO.API.Auth`、OTP、device token
+- [n4s4/synology-api AudioStation 文档](https://n4s4.github.io/synology-api/docs/apis/classes/audiostation) — Playlist、Pin、RemotePlayer、Stream
+- [Synology Community: HTTP request for Song information](https://community.synology.com/enu/forum/17/post/71505) — Song list 与 `additional` 字段
+- [n8n Synology Audio Station 节点](https://ncnodes.com/package/n8n-nodes-synology-suite/synologyAudioStation) — Song list/search 返回结构
+- [Home Assistant: Audio Station Media Player](https://community.home-assistant.io/t/synology-audio-station-media-player/30423/2) — Playlist list
+- [SynologyDotNet.AudioStation](https://www.nuget.org/packages/SynologyDotNet.AudioStation/0.4.2) — 反向工程得到的接口清单
+- [kwent/syno](https://github.com/kwent/syno) / [mikespub/synology](https://packagist.org/packages/mikespub/synology) — 早期 API 封装
+- [hc2-addons dsaudio.lua](https://raw.githubusercontent.com/ErwanAliasr1/hc2-addons/30aed8b24eff9482825cd145d94e1a40fa5739c9/multimedia/Synology/dsaudio/dsaudio.lua) — 实际请求字符串
+- [Audio Station 技术规格](https://www.synology.com/en-global/dsm/7.4/software_spec/audio_station) — 功能范围（艺人/专辑/流派等）
+
