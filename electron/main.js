@@ -1,22 +1,22 @@
 const { app, BrowserWindow, ipcMain, protocol, net, session, safeStorage, nativeTheme, shell, nativeImage, dialog } = require('electron')
 const path = require('path')
 const fs = require('fs')
-const { sha256, newDeviceId, normalizeBase, hostOf, authx, abortAfter, streamWithIdle, friendlyError } = require('./util')
+const { friendlyError, abortAfter, streamWithIdle } = require('./util')
+const { normalizeBase, hostOf, coverUrl, authErrorText, isSessionError, sessionHeaders, withSession } = require('./synology')
+const { createDsmClient } = require('./dsmClient')
 const { createTray, BALL_MODES } = require('./tray')
 const { createBall } = require('./ball')
-const { createLyrics } = require('./lyricsWindow')
 const { createCoverCache, coverKey } = require('./coverCache')
 
 const isDev = process.env.NODE_ENV === 'development'
-// 自定义数据目录（自动化测试用，让每次测试都从干净的状态开始）
-if (process.env.DSM_USER_DATA) app.setPath('userData', path.resolve(process.env.DSM_USER_DATA))
+const userData = process.env.DSM_USER_DATA
+  ? path.resolve(process.env.DSM_USER_DATA)
+  : path.join(app.getPath('appData'), 'DSMusic')
+app.setPath('userData', userData)
 
-// 默认 User-Agent 含应用名「飞牛音乐」（中文），飞牛 NAS 的网关遇到非 ASCII 请求头会直接返回 HTTP 500，
-// 因此必须在 ready 之前改成纯 ASCII。
+// 网关对非 ASCII 请求头可能报错，保持纯 ASCII UA。
 app.userAgentFallback = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36 DSMusic/${app.getVersion()}`
 
-// 自定义协议：渲染进程所有请求（接口 / 封面 / 音频流）都经 dsm://srv/... 转发到飞牛，
-// 由主进程统一附带 music-token Cookie，渲染进程永远拿不到凭证。
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'dsm',
@@ -25,71 +25,34 @@ protocol.registerSchemesAsPrivileged([
 ])
 
 // ---------- 会话状态 ----------
-// mode: 'nas'  —— fnOS 系统账号，经 OAuth 授权登录（/user/auth-login）
-//       'password' —— 飞牛音乐独立账号，用户名密码登录（/user/password-login）
-const state = {
-  base: '', // 例如 http://192.168.1.10:5666/music
-  mode: 'nas',
-  token: '',
-  deviceId: '',
-  username: '',
-  password: '',
-}
+// 群晖登录后拿到 sid + synotoken；did 是“记住此设备”的设备令牌。
+const state = { base: '', account: '', password: '', sid: '', synotoken: '', did: '' }
+let dsm = null // app.whenReady 后创建（依赖 net.fetch）
 
 const storeFile = () => path.join(app.getPath('userData'), 'session.bin')
 const prefsFile = () => path.join(app.getPath('userData'), 'prefs.json')
-const OAUTH_PARTITION = 'persist:fnos-oauth'
 
-// NAS 常用自签名证书。只对用户填写的服务器（以及它的 fnOS 登录页）放行，其他网站照常校验证书
 const trustedHosts = new Set()
 const trustHost = (url) => { const h = hostOf(url); if (h) trustedHosts.add(h) }
 const verifyCert = (req, cb) => cb(trustedHosts.has(String(req.hostname).toLowerCase().replace(/^\[(.*)\]$/, '$1')) ? 0 : -3)
 
-// 各类请求的超时（毫秒）。服务器卡住时必须主动中止，否则会一直占用
-// Chromium 对同一主机的连接池（HTTP/1.1 约 6 条），把其它无关请求也拖垮。
-const TIMEOUT = {
-  api: 15000,   // 普通 JSON 接口：覆盖到响应体读取完成
-  cover: 30000, // 封面（NAS 现场生成缩略图可能较慢）
-  stream: 30000,     // 音频流：仅覆盖到响应头返回
-  streamIdle: 15000, // 音频流响应体的数据空闲上限：卡住不传就中止，释放连接
-}
-
-// 带签名的 JSON 请求（主进程内部使用）
-async function apiFetch(base, apiPath, { method = 'GET', body, token } = {}) {
-  const url = base + apiPath
-  const raw = body === undefined ? undefined : JSON.stringify(body)
-  const headers = { Accept: 'application/json', authx: authx(method, url, raw) }
-  if (raw !== undefined) headers['Content-Type'] = 'application/json'
-  if (token) headers.Cookie = `music-token=${token}`
-  const { signal, clear } = abortAfter(TIMEOUT.api)
-  try {
-    const res = await net.fetch(url, { method, headers, body: raw, signal })
-    const text = await res.text()
-    let json = null
-    try { json = JSON.parse(text) } catch {}
-    return { status: res.status, json, text, type: res.headers.get('content-type') || '' }
-  } finally {
-    clear()
-  }
-}
+const TIMEOUT = { api: 15000, cover: 30000, stream: 30000, streamIdle: 15000 }
 
 function saveSession() {
   try {
     const payload = JSON.stringify({
       base: state.base,
-      mode: state.mode,
-      token: state.token,
-      deviceId: state.deviceId,
-      username: state.username,
+      account: state.account,
       password: state.password,
+      sid: state.sid,
+      synotoken: state.synotoken,
+      did: state.did,
     })
     const buf = safeStorage.isEncryptionAvailable()
       ? Buffer.concat([Buffer.from('E1'), safeStorage.encryptString(payload)])
       : Buffer.concat([Buffer.from('P0'), Buffer.from(payload, 'utf8')])
     fs.writeFileSync(storeFile(), buf)
-  } catch (e) {
-    console.error('saveSession failed', e)
-  }
+  } catch (e) { console.error('saveSession failed', e) }
 }
 
 function loadSession() {
@@ -100,19 +63,13 @@ function loadSession() {
     const json = tag === 'E1' ? safeStorage.decryptString(body) : body.toString('utf8')
     Object.assign(state, JSON.parse(json))
     trustHost(state.base)
-    if (!state.mode) state.mode = state.password ? 'password' : 'nas'
-    return true
-  } catch {
-    return false
-  }
+    return !!(state.base && state.sid)
+  } catch { return false }
 }
 
 async function clearSession() {
-  state.token = ''
-  state.password = ''
+  state.base = ''; state.account = ''; state.password = ''; state.sid = ''; state.synotoken = ''; state.did = ''
   try { fs.unlinkSync(storeFile()) } catch {}
-  // 同时清除 fnOS 登录页的 Cookie，下次需重新输入账号
-  try { await session.fromPartition(OAUTH_PARTITION).clearStorageData() } catch {}
 }
 
 function readPrefs() {
@@ -126,7 +83,6 @@ function writePrefs(p) {
 let mainWindow = null
 let tray = null
 let ball = null
-let lyricsWin = null
 let mainHidden = false // 主窗口被用户隐藏到托盘或最小化（启动时窗口还没显示出来不算）
 let quitting = false // 为 true 时关闭窗口即退出，不再最小化到托盘
 
@@ -161,35 +117,14 @@ function syncBall() {
   ball.setVisible(!quitting && (mode === 'always' || (mode === 'hidden' && mainHidden)))
 }
 
-// 打开主窗口里的“悬浮歌词样式”面板。主窗口可能是刚重建的，页面还没就绪，
-// 所以幂等重发几次（重复打开是幂等的，不会闪烁或叠加）。
-function openLyricsSettings() {
-  showMainWindow()
-  const send = () => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send('lyrics:open-settings')
-  send()
-  setTimeout(send, 400)
-  setTimeout(send, 1200)
-}
-
-// 悬浮歌词：开关状态持久化在 prefs.lyricsOn；样式存在 prefs.lyricsStyle，位置存在 prefs.lyrics
-const lyricsOn = () => readPrefs().lyricsOn === true
-function setLyricsOn(on) {
-  writePrefs({ ...readPrefs(), lyricsOn: !!on })
-  syncLyrics()
-  tray?.refresh()
-  // 通知主窗口渲染进程：悬浮歌词可能在浮窗 / 托盘 / 右键菜单里被开关，播放栏按钮需要同步状态
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('lyrics:on-changed', !!on)
-}
-function syncLyrics() {
-  if (!lyricsWin) return
-  lyricsWin.setVisible(!quitting && lyricsOn())
-}
 // 托盘菜单里显示的当前歌曲封面（从封面磁盘缓存读取）
 async function coverImage(coverId) {
-  if (!covers || !state.base) return null
-  const r = await covers.get(coverKey(state.base, coverId, 160), `${state.base}/api/v1/static/cover?coverId=${encodeURIComponent(coverId)}&size=160`)
+  if (!covers || !state.base || !coverId) return null
+  const url = coverUrl(state.base, coverId, 'small')
+  if (!url) return null
+  const r = await covers.get(coverKey(state.base, coverId, 'small'), url)
   if (r.status !== 200) return null
-  const src = nativeImage.createFromBuffer(r.body) // SVG 等格式无法解码时为空
+  const src = nativeImage.createFromBuffer(r.body)
   if (src.isEmpty()) return null
   const img = src.resize({ width: 16, height: 16, quality: 'best' })
   img.addRepresentation({ scaleFactor: 2, width: 16, height: 16, buffer: src.resize({ width: 32, height: 32, quality: 'best' }).toPNG() })
@@ -221,46 +156,6 @@ function setupBall() {
   syncBall()
 }
 
-function setupLyrics() {
-  lyricsWin = createLyrics({
-    preload: path.join(__dirname, 'lyricsPreload.js'),
-    menuPreload: path.join(__dirname, 'lyricsMenuPreload.js'),
-    load: (win) => loadPage(win, 'lyrics.html'),
-    readPrefs,
-    writePrefs,
-    command: playerCommand,
-    openSettings: openLyricsSettings,
-    onClose: () => setLyricsOn(false),
-    onStyleChanged: () => tray?.refresh(),
-    menu: () => {
-      const s = readPrefs().lyricsStyle || {}
-      return [
-        // 这个菜单本来就挂在悬浮歌词窗口上，不需要再放“显示悬浮歌词”开关。
-        { label: '竖排显示', type: 'checkbox', checked: !!s.vertical, click: (it) => setLyricsStyle({ vertical: it.checked }) },
-        { label: '显示翻译', type: 'checkbox', checked: s.showTranslation !== false, click: (it) => setLyricsStyle({ showTranslation: it.checked }) },
-        { label: '显示下一句', type: 'checkbox', checked: !!s.showNext, click: (it) => setLyricsStyle({ showNext: it.checked }) },
-        { label: '鼠标穿透', type: 'checkbox', checked: !!s.clickThrough, click: (it) => setLyricsStyle({ clickThrough: it.checked }) },
-        { type: 'separator' },
-        { label: '歌词样式…', click: openLyricsSettings },
-        { label: '重置位置', click: () => lyricsWin?.resetPosition() },
-        { type: 'separator' },
-        { label: '关闭悬浮歌词', click: () => setLyricsOn(false) },
-      ]
-    },
-  })
-  syncLyrics()
-}
-
-// 更新悬浮歌词样式（浅合并）；点击穿透等变化即时生效
-// 窗口实例负责规范化并写盘，写完后通过 onStyleChanged 刷新托盘
-function setLyricsStyle(patch) {
-  const merged = { ...(readPrefs().lyricsStyle || {}), ...patch }
-  if (lyricsWin) lyricsWin.setStyle(merged)
-  else {
-    writePrefs({ ...readPrefs(), lyricsStyle: merged })
-    tray?.refresh()
-  }
-}
 function setupTray() {
   try {
     tray = createTray({
@@ -270,9 +165,9 @@ function setupTray() {
       setCloseToTray: (on) => writePrefs({ ...readPrefs(), closeToTray: on }),
       getBallMode: ballMode,
       setBallMode,
-      getLyricsOn: lyricsOn,
-      setLyricsOn,
-      openLyricsSettings,
+      getLyricsOn: () => false,
+      setLyricsOn: () => {},
+      openLyricsSettings: showMainWindow,
       coverImage,
       quit: quitApp,
     })
@@ -282,141 +177,30 @@ function setupTray() {
   }
 }
 
-// ---------- 独立账号：用户名密码登录 ----------
-async function passwordLogin(base, username, password, deviceId) {
-  const { status, json } = await apiFetch(base, '/api/v1/user/password-login', {
-    method: 'POST',
-    body: { username, password: sha256(password), deviceId },
-  })
-  if (!json) {
-    if (status >= 500) throw new Error('服务器拒绝了密码登录。fnOS 系统账号请改用「使用 NAS 账号登录」')
-    throw new Error(`服务器响应异常（HTTP ${status}），请确认地址是否正确`)
-  }
-  if (json.code !== 0) throw new Error(json.msg && !/please login again/i.test(json.msg) ? json.msg : '用户名或密码错误。fnOS 系统账号请改用「使用 NAS 账号登录」')
-  const token = json.data && json.data.userToken
-  if (!token) throw new Error('登录失败：服务器未返回凭证')
-  return { token, deviceId: (json.data && json.data.deviceId) || deviceId }
-}
-
-// ---------- NAS 账号：OAuth 授权登录 ----------
-async function getOAuthUrl(base) {
-  const { json } = await apiFetch(base, '/api/v1/sys/config')
-  if (!json || json.code !== 0) throw new Error('无法读取服务器配置，请确认地址是否为飞牛 NAS')
-  const cfg = json.data || {}
-  const clientId = cfg.nasOAuth && cfg.nasOAuth.clientId
-  if (!clientId) throw new Error('该服务器未开启 NAS 账号登录，请使用飞牛音乐独立账号')
-  const origin = new URL(base).origin
-  const signinBase = ((cfg.nasOAuth && cfg.nasOAuth.url) || origin).replace(/\/+$/, '')
-  trustHost(signinBase)
-  const redirect = base + '/oauth/result'
-  const url = `${signinBase}/signin?client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirect)}&app_name=${encodeURIComponent('飞牛音乐')}`
-  return { url, redirect, serverName: cfg.serverName || '' }
-}
-
-/**
- * 打开 fnOS 官方登录页，等待其重定向到 redirect 并截获授权码。
- * silent=true 时窗口不显示，仅在 fnOS 仍处于登录状态（Cookie 有效）时能自动完成，用于 token 过期后的静默续期。
- */
-function runOAuthWindow(url, redirect, { parent, silent = false, timeout = 0 } = {}) {
-  return new Promise((resolve, reject) => {
-    const win = new BrowserWindow({
-      parent: silent ? undefined : parent,
-      modal: !silent && !!parent,
-      show: false,
-      width: 460,
-      height: 640,
-      resizable: false,
-      minimizable: false,
-      maximizable: false,
-      autoHideMenuBar: true,
-      title: '登录 fnOS',
-      backgroundColor: nativeTheme.shouldUseDarkColors ? '#1e1e1e' : '#ffffff',
-      webPreferences: { partition: OAUTH_PARTITION, contextIsolation: true, sandbox: true, nodeIntegration: false },
-    })
-    let done = false
-    let timer = null
-    const finish = (err, code) => {
-      if (done) return
-      done = true
-      clearTimeout(timer)
-      if (!win.isDestroyed()) win.destroy()
-      err ? reject(err) : resolve(code)
-    }
-    const check = (e, target) => {
-      if (!target || !target.startsWith(redirect)) return
-      e?.preventDefault?.()
-      const q = new URL(target).searchParams
-      if (q.get('error')) finish(new Error('授权被拒绝或失败：' + q.get('error')))
-      else if (q.get('code')) finish(null, q.get('code'))
-      else finish(new Error('授权未返回授权码'))
-    }
-    const wc = win.webContents
-    wc.on('will-redirect', (e, u) => check(e, u))
-    wc.on('will-navigate', (e, u) => check(e, u))
-    wc.on('did-navigate', (_e, u) => check(null, u))
-    wc.on('did-redirect-navigation', (_e, u) => check(null, u))
-    wc.setWindowOpenHandler(({ url: u }) => {
-      if (/^https?:/i.test(u)) shell.openExternal(u)
-      return { action: 'deny' }
-    })
-    // 静默模式：登录页已加载完却迟迟没有跳转，说明 fnOS 需要重新输入账号，尽快放弃
-    if (silent) {
-      wc.on('did-finish-load', () => {
-        clearTimeout(timer)
-        timer = setTimeout(() => finish(new Error('fnOS 登录已过期')), 6000)
-      })
-    }
-    wc.on('did-fail-load', (_e, codeNum, desc, failedUrl, isMain) => {
-      if (isMain && !failedUrl.startsWith(redirect) && codeNum !== -3) finish(new Error('无法打开 fnOS 登录页：' + desc))
-    })
-    win.on('closed', () => finish(new Error('已取消登录')))
-    if (!silent) win.once('ready-to-show', () => !done && win.show())
-    if (timeout) timer = setTimeout(() => finish(new Error('授权超时')), timeout)
-    win.loadURL(url).catch(() => {})
-  })
-}
-
-async function exchangeCode(base, code, deviceId) {
-  const { status, json } = await apiFetch(base, '/api/v1/user/auth-login', { method: 'POST', body: { code, deviceId } })
-  if (!json) throw new Error(`授权登录失败（HTTP ${status}）`)
-  if (json.code !== 0) throw new Error(json.msg || '授权登录失败')
-  const data = json.data || {}
-  if (!data.userToken) throw new Error('授权登录失败：服务器未返回凭证')
-  const user = data.user || {}
-  return { token: data.userToken, username: user.username || user.nickname || user.name || 'NAS 用户' }
-}
-
-async function nasLogin(base, deviceId, opts) {
-  const { url, redirect } = await getOAuthUrl(base)
-  const code = await runOAuthWindow(url, redirect, opts)
-  return exchangeCode(base, code, deviceId)
-}
-
-// token 失效时的静默续期，并发请求共享同一次
+// 会话失效时的静默续期，并发请求共享同一次
 let reloginInFlight = null
 function relogin() {
   if (!reloginInFlight) {
-    const run = async () => {
-      if (!state.deviceId) state.deviceId = newDeviceId()
-      if (state.mode === 'password') {
-        if (!state.password) throw new Error('无已保存的密码')
-        const r = await passwordLogin(state.base, state.username, state.password, state.deviceId)
-        state.token = r.token
-        state.deviceId = r.deviceId
-      } else {
-        const r = await nasLogin(state.base, state.deviceId, { silent: true, timeout: 15000 })
-        state.token = r.token
-        state.username = r.username
-      }
+    reloginInFlight = (async () => {
+      if (!state.base || !state.account || !state.password) throw new Error('没有可用的登录信息')
+      const r = await dsm.login(state.base, {
+        account: state.account,
+        password: state.password,
+        did: state.did,
+        rememberDevice: !!state.did,
+      })
+      if (!r.ok) throw new Error(authErrorText(r.code))
+      state.sid = r.sid
+      state.synotoken = r.synotoken
+      if (r.did) state.did = r.did
       saveSession()
       return true
-    }
-    reloginInFlight = run().finally(() => { reloginInFlight = null })
+    })().finally(() => { reloginInFlight = null })
   }
   return reloginInFlight
 }
 
-// ---------- 自定义图片（壁纸 / 悬浮歌词背景） ----------
+// ---------- 自定义图片（壁纸） ----------
 // 选中的图片复制到 userData/<目录>/，原图被移动或删除也不影响；渲染进程通过 IPC 取回字节生成 blob URL。
 const IMAGE_TYPES = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', gif: 'image/gif', bmp: 'image/bmp', avif: 'image/avif' }
 const IMAGE_MAX = 40 * 1024 * 1024
@@ -451,26 +235,21 @@ function readImage(name, basename) {
   try { return { data: fs.readFileSync(f), type: IMAGE_TYPES[path.extname(f).slice(1).toLowerCase()] } } catch { return null }
 }
 const wallpaperDir = () => imageDir('wallpaper')
-const lyricsBackgroundDir = () => imageDir('lyrics-background')
 const chooseWallpaper = (win) => chooseImage(win, { title: '选择壁纸', dir: 'wallpaper', basename: 'wallpaper' })
-const chooseLyricsBackground = (win) => chooseImage(win, { title: '选择悬浮歌词背景图片', dir: 'lyrics-background', basename: 'background' })
 
 // ---------- 封面磁盘缓存 ----------
 let covers = null
 const signedGet = async (url) => {
-  const headers = { authx: authx('GET', url) }
-  if (state.token) headers.Cookie = `music-token=${state.token}`
-  // 封面体积小，读完整包再返回，超时覆盖响应头 + 响应体；卡住的请求会被中止，释放连接槽
+  const headers = sessionHeaders(state.sid, state.synotoken)
   const { signal, clear } = abortAfter(TIMEOUT.cover)
   try {
-    const res = await net.fetch(url, { headers, bypassCustomProtocolHandlers: true, signal })
+    const res = await net.fetch(withSession(url, state.sid), { headers, bypassCustomProtocolHandlers: true, signal })
     const body = Buffer.from(await res.arrayBuffer())
     return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers })
-  } finally {
-    clear()
-  }
+  } finally { clear() }
 }
-const proxyError = (e) => new Response(JSON.stringify({ code: -1, msg: '无法连接服务器：' + e.message }), {
+
+const proxyError = (e) => new Response(JSON.stringify({ success: false, error: { msg: '无法连接服务器：' + e.message } }), {
   status: 502,
   headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' },
 })
@@ -478,35 +257,36 @@ const proxyError = (e) => new Response(JSON.stringify({ code: -1, msg: '无法�
 async function serveCover(u, target) {
   try {
     const q = u.searchParams
-    const r = await covers.get(coverKey(state.base, q.get('coverId') || '', q.get('size') || ''), target)
+    const method = q.get('method') || ''
+    const kind = method === 'getalbumcover' ? 'album' : method === 'getartistcover' ? 'artist' : 'song'
+    const key = coverKey(state.base, `${kind}:${q.get('id') || ''}`, q.get('size') || '')
+    const r = await covers.get(key, target)
     const headers = { 'content-type': r.type || 'application/octet-stream', 'access-control-allow-origin': '*', 'x-dsm-cache': r.source }
     if (r.status === 200) headers['cache-control'] = 'public, max-age=604800'
     return new Response(r.body, { status: r.status, headers })
-  } catch (e) {
-    return proxyError(e)
-  }
+  } catch (e) { return proxyError(e) }
 }
 
-// ---------- dsm:// 协议代理 ----------
 function registerProxy() {
   protocol.handle('dsm', async (request) => {
     if (!state.base) return new Response('not configured', { status: 503 })
     const u = new URL(request.url)
-    const target = state.base + u.pathname + u.search
-    if (covers && request.method === 'GET' && u.pathname === '/api/v1/static/cover') return serveCover(u, target)
+    const target = withSession(state.base + u.pathname + u.search, state.sid)
+    const api = u.searchParams.get('api') || ''
+    const method = u.searchParams.get('method') || ''
+
+    if (covers && request.method === 'GET' && api === 'SYNO.AudioStation.Cover') return serveCover(u, target)
+
     const headers = new Headers()
     for (const h of ['range', 'content-type', 'accept', 'if-none-match', 'if-modified-since']) {
       const v = request.headers.get(h)
       if (v) headers.set(h, v)
     }
+    for (const [k, v] of Object.entries(sessionHeaders(state.sid, state.synotoken))) headers.set(k, v)
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD'
     const body = hasBody ? await request.arrayBuffer() : undefined
-    headers.set('authx', authx(request.method, target, body && new Uint8Array(body)))
-    if (state.token) headers.set('Cookie', `music-token=${state.token}`)
-    // 普通接口：超时覆盖到读完整包。音频流特殊处理——响应头阶段超时；拿到响应头后
-    // 改为“数据空闲超时”，并把下游取消（切歌 / 换源）传播给上游，避免失效歌曲的死流
-    // 永久占住 Chromium 对同一主机的连接池，拖垮其它所有请求。
-    const isStream = u.pathname === '/api/v1/track/stream'
+
+    const isStream = api === 'SYNO.AudioStation.Stream' && method === 'stream'
     if (isStream) {
       const controller = new AbortController()
       const headerTimer = setTimeout(() => controller.abort(new Error('音频流响应超时')), TIMEOUT.stream)
@@ -523,6 +303,7 @@ function registerProxy() {
         return proxyError(e)
       }
     }
+
     const { signal, clear } = abortAfter(TIMEOUT.api)
     try {
       const upstream = await net.fetch(target, { method: request.method, headers, body, bypassCustomProtocolHandlers: true, signal })
@@ -542,17 +323,29 @@ function registerProxy() {
 // ---------- IPC ----------
 function registerIpc() {
   ipcMain.handle('auth:restore', async () => {
-    if (!loadSession() || !state.base || !state.token) return { ok: false }
-    const ok = { ok: true, username: state.username, server: state.base, mode: state.mode }
+    if (!loadSession()) return { ok: false }
+    const ok = { ok: true, account: state.account, server: state.base }
+    let probe
     try {
-      const { json } = await apiFetch(state.base, '/api/v1/user/me', { token: state.token })
-      if (json && json.code === 0) return ok
-      await relogin()
-      return { ...ok, username: state.username }
+      probe = await dsm.call(state.base, {
+        api: 'SYNO.AudioStation.Song',
+        method: 'list',
+        version: 3,
+        params: { offset: 0, limit: 1, library: 'shared' },
+        sid: state.sid,
+        synotoken: state.synotoken,
+      })
     } catch (e) {
-      console.error('[auth:restore] 续期失败：', e.message)
-      // 续期失败（例如 fnOS 登录已过期）→ 回到登录页；网络不可达时仍进入应用
-      if (/ERR_|fetch failed/i.test(e.message)) return { ...ok, offline: true, error: e.message }
+      // 传输层失败（DNS / 连接被拒 / 响应体读取失败）→ 视为离线，仍进入应用
+      return { ...ok, offline: true, error: friendlyError(e) }
+    }
+    if (probe.success) return ok
+    const code = probe.error && probe.error.code
+    if (!isSessionError(code)) return { ...ok, offline: true, error: '无法连接服务器' }
+    try {
+      await relogin()
+      return ok
+    } catch {
       return { ok: false, error: '登录已过期，请重新登录' }
     }
   })
@@ -562,36 +355,26 @@ function registerIpc() {
       const base = normalizeBase(server)
       if (!base) throw new Error('请输入服务器地址')
       trustHost(base)
-      const { json, status, text, type } = await apiFetch(base, '/api/v1/sys/config')
-      if (!json || json.code !== 0) {
-        console.error('[auth:server-info]', base, status, type, text.slice(0, 200))
-        throw new Error(`该地址不是飞牛音乐服务（HTTP ${status}，${type || '无类型'}：${text.slice(0, 80).replace(/\s+/g, ' ')}）`)
-      }
-      const d = json.data || {}
-      return { ok: true, serverName: d.serverName || '', version: d.serverVersion || '', nasLogin: !!(d.nasOAuth && d.nasOAuth.clientId) }
+      const info = await dsm.queryInfo(base)
+      if (!info['SYNO.AudioStation.Song']) throw new Error('该 NAS 未安装 Audio Station')
+      return { ok: true, server: base, audioStation: true }
     } catch (e) {
       return { ok: false, error: friendlyError(e) }
     }
   })
 
-  ipcMain.handle('auth:login', async (e, { server, username, password, mode }) => {
+  ipcMain.handle('auth:login', async (_e, { server, account, password, otp, rememberDevice }) => {
     try {
       const base = normalizeBase(server)
       if (!base) throw new Error('请输入服务器地址')
       trustHost(base)
-      const deviceId = newDeviceId()
-      if (mode === 'password') {
-        if (!username) throw new Error('请输入用户名')
-        const r = await passwordLogin(base, username, password, deviceId)
-        Object.assign(state, { base, mode: 'password', username, password, token: r.token, deviceId: r.deviceId })
-      } else {
-        const r = await nasLogin(base, deviceId, { parent: BrowserWindow.fromWebContents(e.sender) })
-        Object.assign(state, { base, mode: 'nas', username: r.username, password: '', token: r.token, deviceId })
-      }
+      const r = await dsm.login(base, { account, password, otp, rememberDevice })
+      if (!r.ok) return { ok: false, needOtp: [403, 406].includes(r.code), error: authErrorText(r.code), code: r.code }
+      Object.assign(state, { base, account, password, sid: r.sid, synotoken: r.synotoken, did: r.did || '' })
       saveSession()
-      return { ok: true, username: state.username, server: base, mode: state.mode }
-    } catch (err) {
-      return { ok: false, error: friendlyError(err), cancelled: err.message === '已取消登录' }
+      return { ok: true, account: state.account, server: state.base }
+    } catch (e) {
+      return { ok: false, error: friendlyError(e) }
     }
   })
 
@@ -600,7 +383,7 @@ function registerIpc() {
   })
 
   ipcMain.handle('auth:logout', async () => {
-    try { if (state.base && state.token) await apiFetch(state.base, '/api/v1/user/logout', { method: 'POST', body: {}, token: state.token }) } catch {}
+    try { await dsm.logout(state.base, { sid: state.sid }) } catch {}
     await clearSession()
     return true
   })
@@ -610,24 +393,11 @@ function registerIpc() {
   ipcMain.handle('wallpaper:choose', (e) => chooseWallpaper(BrowserWindow.fromWebContents(e.sender)).catch((err) => ({ ok: false, error: err.message })))
   ipcMain.handle('wallpaper:get', () => readImage('wallpaper', 'wallpaper'))
   ipcMain.handle('wallpaper:clear', () => { fs.rmSync(wallpaperDir(), { recursive: true, force: true }); return true })
-  ipcMain.handle('lyrics:choose-background', async (e) => {
-    const r = await chooseLyricsBackground(BrowserWindow.fromWebContents(e.sender)).catch((err) => ({ ok: false, error: err.message }))
-    // 换图后风格里的 customImage 不一定变化，主动通知浮窗重拉背景
-    if (r?.ok) lyricsWin?.notifyBackgroundChanged?.()
-    return r
-  })
-  ipcMain.handle('lyrics:get-background', () => readImage('lyrics-background', 'background'))
-  ipcMain.handle('lyrics:clear-background', () => { fs.rmSync(lyricsBackgroundDir(), { recursive: true, force: true }); lyricsWin?.notifyBackgroundChanged?.(); return true })
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome }))
   ipcMain.handle('prefs:get', () => readPrefs())
-  ipcMain.handle('prefs:set', (_e, p) => { writePrefs({ ...readPrefs(), ...p }); syncBall(); syncLyrics(); if (p && p.lyricsStyle) lyricsWin?.setStyle(readPrefs().lyricsStyle); tray?.refresh(); return true })
-  ipcMain.handle('tray:info', () => ({ available: !!tray, closeToTray: closeToTray(), ballMode: ballMode(), lyricsOn: lyricsOn() }))
-  ipcMain.handle('lyrics:get', () => ({ on: lyricsOn(), style: { ...(readPrefs().lyricsStyle || {}) } }))
-  ipcMain.handle('lyrics:set-on', (_e, on) => { setLyricsOn(on); return lyricsOn() })
-  ipcMain.handle('lyrics:set-style', (_e, patch) => { setLyricsStyle(patch || {}); return readPrefs().lyricsStyle || {} })
-  ipcMain.handle('lyrics:reset-style', () => { if (lyricsWin) lyricsWin.resetStyle(); else writePrefs({ ...readPrefs(), lyricsStyle: {} }); return readPrefs().lyricsStyle || {} })
-  ipcMain.on('lyrics:reset-position', () => lyricsWin?.resetPosition())
-  ipcMain.on('player:state', (_e, s) => { tray?.setPlayer(s); ball?.setState(s); lyricsWin?.setState(s) })
+  ipcMain.handle('prefs:set', (_e, p) => { writePrefs({ ...readPrefs(), ...p }); syncBall(); tray?.refresh(); return true })
+  ipcMain.handle('tray:info', () => ({ available: !!tray, closeToTray: closeToTray(), ballMode: ballMode() }))
+  ipcMain.on('player:state', (_e, s) => { tray?.setPlayer(s); ball?.setState(s) })
 
   ipcMain.on('win:minimize', (e) => BrowserWindow.fromWebContents(e.sender)?.minimize())
   ipcMain.on('win:toggle-maximize', (e) => {
@@ -658,7 +428,7 @@ function createWindow() {
     minHeight: 600,
     show: false,
     backgroundColor: '#00000000',
-    title: '飞牛音乐',
+    title: '群晖音乐',
     icon: path.join(__dirname, '..', 'build', 'icon.png'),
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#00000000', symbolColor: nativeTheme.shouldUseDarkColors ? '#ffffff' : '#1d1d1f', height: 52 },
@@ -733,10 +503,9 @@ if (!gotLock) {
   app.on('second-instance', () => app.isReady() && showMainWindow())
   app.on('before-quit', () => { quitting = true })
   app.whenReady().then(() => {
+    dsm = createDsmClient({ fetchImpl: (url, opts) => net.fetch(url, opts) })
     session.defaultSession.setCertificateVerifyProc(verifyCert)
-    session.fromPartition(OAUTH_PARTITION).setCertificateVerifyProc(verifyCert)
     session.defaultSession.setUserAgent(app.userAgentFallback)
-    session.fromPartition(OAUTH_PARTITION).setUserAgent(app.userAgentFallback)
     covers = createCoverCache({ dir: path.join(app.getPath('userData'), 'covers'), fetchUpstream: signedGet })
     covers.init()
     registerProxy()
@@ -744,7 +513,6 @@ if (!gotLock) {
     mainWindow = createWindow()
     setupTray()
     setupBall()
-    setupLyrics()
     app.on('activate', showMainWindow)
   })
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
