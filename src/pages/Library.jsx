@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
-import { favoritesSettled, useUI } from '../store'
+import { useUI } from '../store'
 import { useAsync } from '../lib'
 import { AlbumCard, ArtistCard, PlaylistCard } from '../components/Cards'
 import SongList from '../components/SongList'
-import { Empty, ErrorBox, Loading, PageHeader, PlayButtons, Seg, useFavoriteSync, usePageTitle } from '../components/common'
+import { Empty, ErrorBox, Loading, PageHeader, PlayButtons, Seg } from '../components/common'
 import * as Icon from '../icons'
 
 // 渐进加载全部分页
@@ -83,8 +83,7 @@ export function Artists() {
 }
 
 export function Songs() {
-  const [{ items, error, done, total }, update, retry] = useProgressive((onPage) => api.songs(onPage), [])
-  useFavoriteSync(update)
+  const [{ items, error, done, total }, , retry] = useProgressive((onPage) => api.songs(onPage), [])
   return (
     <div className="page">
       <PageHeader title="歌曲">
@@ -103,87 +102,13 @@ export function Songs() {
   )
 }
 
-export function RecentlyPlayed() {
-  usePageTitle('最近播放')
-  const [items, setItems] = useState(null)
-  const [error, setError] = useState(null)
-  const load = () => api.recentPlayed().then((s) => { setItems(s); setError(null) }).catch((error) => { setItems(null); setError(error) })
-  useEffect(() => { load() }, [])
-  useFavoriteSync(setItems)
-
-  const remove = async (picked) => {
-    const ids = new Set(picked.map((x) => x.id))
-    const before = items
-    setItems((s) => s.filter((x) => !ids.has(x.id)))
-    try {
-      await api.removeFromRecentPlayed([...ids])
-    } catch (e) {
-      setItems(before)
-      useUI.getState().showToast('移除失败：' + e.message)
-    }
-  }
-
-  return (
-    <div className="page">
-      <PageHeader title="最近播放">
-        {items && <PlayButtons songs={items} />}
-      </PageHeader>
-      {!items && !error && <Loading />}
-      {error && <ErrorBox error={error} onRetry={load} />}
-      {items && !items.length && <Empty title="还没有最近播放" sub="播放过的歌曲会显示在这里。" icon={Icon.Disc} />}
-      {items && items.length > 0 && (
-        <SongList
-          songs={items}
-          sortable
-          extraMenu={(picked) => [{ label: '从最近播放中移除', icon: Icon.Trash, danger: true, onClick: () => remove(picked) }]}
-        />
-      )}
-    </div>
-  )
-}
-
-export function Favorites() {
-  usePageTitle('喜欢的歌曲')
-  const [state, setState] = useState({ items: null, error: null })
-  // 先等进行中的“喜欢”请求写入服务器，再读取列表
-  const load = () => favoritesSettled().then(() => api.favorites()).then((items) => setState({ items, error: null })).catch((error) => setState({ items: null, error }))
-  useEffect(() => { load() }, [])
-  // 取消喜欢后从列表移除；新增喜欢则重新拉取
-  useEffect(() => {
-    const h = (e) => (e.detail.favorite ? load() : setState((s) => ({ ...s, items: s.items?.filter((x) => x.id !== e.detail.id) })))
-    window.addEventListener('dsm:favorite-changed', h)
-    return () => window.removeEventListener('dsm:favorite-changed', h)
-  }, [])
-  const { items, error } = state
-  return (
-    <div className="page">
-      <div className="detail-head">
-        <div className="detail-art fav-art"><Icon.HeartFill size={88} /></div>
-        <div className="detail-info">
-          <div className="detail-kind">播放列表</div>
-          <h1 className="detail-title">喜欢的歌曲</h1>
-          <div className="detail-meta">{items ? `${items.length} 首歌曲` : ' '}</div>
-          <PlayButtons songs={items} />
-        </div>
-      </div>
-      {!items && !error && <Loading />}
-      {error && <ErrorBox error={error} onRetry={load} />}
-      {items && !items.length && <Empty title="还没有喜欢的歌曲" sub="点按歌曲旁的 ♡ 即可添加到这里，也可以把歌曲拖到侧边栏的“喜欢的歌曲”。" icon={Icon.Heart} />}
-      {items && items.length > 0 && <SongList songs={items} sortable />}
-    </div>
-  )
-}
-
 export function Playlists() {
   const playlists = useUI((s) => s.playlists)
-  const create = () => useUI.getState().openDialog({ title: '新建播放列表', input: true, placeholder: '播放列表名称', confirmText: '创建', onConfirm: (name) => useUI.getState().createPlaylist(name) })
   return (
     <div className="page">
-      <PageHeader title="播放列表">
-        <button className="btn" onClick={create}><Icon.Plus size={15} /> 新建播放列表</button>
-      </PageHeader>
+      <PageHeader title="播放列表" />
       {!playlists.length ? (
-        <Empty title="还没有播放列表" sub="点击右上角“新建播放列表”，或在任意歌曲上点按右键选择“添加到播放列表”。" icon={Icon.ListIcon} />
+        <Empty title="还没有播放列表" sub="请在群晖 Audio Station 中创建播放列表。" icon={Icon.ListIcon} />
       ) : (
         <div className="grid">{playlists.map((p, i) => <PlaylistCard key={p.id} index={i} playlist={p} />)}</div>
       )}
@@ -229,7 +154,6 @@ export function GenreDetail() {
   const name = params.get('name') || id
   const [songs, setSongs] = useState(null)
   const { error, loading } = useAsync(() => api.genreSongs(id, name).then(setSongs), [id])
-  useFavoriteSync(setSongs)
   return (
     <div className="page">
       <PageHeader title={name}>

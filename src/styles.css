@@ -384,10 +384,10 @@ h1, h2 { margin: 0; }
 /* ============ 歌曲列表（列随容器宽度收起） ============ */
 .songlist { container: sl / inline-size; outline: none; }
 .song-row {
-  --cols: minmax(0, 2.4fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 34px 52px 34px;
+  --cols: minmax(0, 2.4fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 52px 34px;
   display: grid; grid-template-columns: var(--cols); align-items: center; height: 52px; padding: 0 8px; border-radius: 6px; gap: 0 10px;
 }
-.v-album .song-row { --cols: 44px minmax(0, 1fr) 34px 52px 34px; }
+.v-album .song-row { --cols: 44px minmax(0, 1fr) 52px 34px; }
 .song-space > .song-row { position: absolute; left: 0; right: 0; top: 0; }
 .song-head { position: sticky; top: 0; z-index: 2; height: 34px; font-size: 12px; color: var(--text2); font-weight: 500; background: var(--bg); box-shadow: 0 1px 0 var(--sep); border-radius: 0; margin-bottom: 4px; }
 .song-head [role='columnheader'] { display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
@@ -406,7 +406,7 @@ h1, h2 { margin: 0; }
 .c-artist a:hover, .c-album a:hover { color: var(--text); }
 .c-time { color: var(--text2); text-align: right; font-variant-numeric: tabular-nums; font-size: 12.5px; }
 .c-num { position: relative; text-align: center; color: var(--text2); font-variant-numeric: tabular-nums; height: 100%; display: grid; place-items: center; }
-.c-fav, .c-more { display: grid; place-items: center; }
+.c-more { display: grid; place-items: center; }
 .title-text { min-width: 0; }
 .t1 { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .t2 { font-size: 12px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
@@ -423,21 +423,19 @@ h1, h2 { margin: 0; }
 .c-num .row-play { position: absolute; inset: 0; color: var(--text); }
 .song-row:hover .c-num .num-text { opacity: 0; }
 .song-row.current .c-num .num-text { color: var(--accent); }
-.icon-btn.fav, .icon-btn.more { width: 28px; height: 28px; opacity: 0; }
-.icon-btn.fav.on { opacity: 1; color: var(--accent); }
-.song-row:hover .icon-btn.fav, .song-row:hover .icon-btn.more, .song-row.selected .icon-btn.more, .song-row.selected .icon-btn.fav { opacity: 1; }
+.icon-btn.more { width: 28px; height: 28px; opacity: 0; }
+.song-row:hover .icon-btn.more, .song-row.selected .icon-btn.more { opacity: 1; }
 .icon-btn.more { color: var(--accent); }
 .song-row[draggable='true']:active { cursor: grabbing; }
 
 @container sl (max-width: 780px) {
-  .v-default .song-row { --cols: minmax(0, 2.2fr) minmax(0, 1.3fr) 34px 52px 34px; }
+  .v-default .song-row { --cols: minmax(0, 2.2fr) minmax(0, 1.3fr) 52px 34px; }
   .c-album, .song-head [data-col='album'] { display: none; }
 }
 @container sl (max-width: 520px) {
-  .v-default .song-row { --cols: minmax(0, 1fr) 34px 52px 34px; }
+  .v-default .song-row { --cols: minmax(0, 1fr) 52px 34px; }
   .c-artist, .song-head [data-col='artist'] { display: none; }
   .t2.narrow-only { display: block; }
-  .icon-btn.fav { opacity: 1; }
 }
 
 /* 跳动音柱 */
@@ -457,7 +455,6 @@ h1, h2 { margin: 0; }
 .detail-art { width: clamp(140px, 24cqw, 250px) !important; height: auto; aspect-ratio: 1; border-radius: 10px !important; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18); flex: none; }
 .detail-art.mosaic { display: grid; grid-template-columns: 1fr 1fr; overflow: hidden; }
 .detail-art.mosaic .cover { border-radius: 0; width: 100% !important; }
-.fav-art { display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, var(--brand-1), var(--brand-2) 55%, var(--brand-3)); }
 .detail-info { min-width: 0; flex: 1; padding-bottom: 4px; }
 .detail-kind { font-size: 12px; font-weight: 600; color: var(--text2); margin-bottom: 4px; }
 .detail-title { font-size: clamp(22px, 3.4cqw, 32px); font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; margin-bottom: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

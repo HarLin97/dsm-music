@@ -5,7 +5,7 @@ import { useUI } from '../store'
 import { useAsync } from '../lib'
 import { AlbumCard, ArtistCard, Shelf } from '../components/Cards'
 import SongList from '../components/SongList'
-import { Empty, ErrorBox, Loading, PageHeader, useFavoriteSync } from '../components/common'
+import { Empty, ErrorBox, Loading, PageHeader } from '../components/common'
 import * as Icon from '../icons'
 
 export default function Search() {
@@ -25,7 +25,6 @@ export default function Search() {
     setSongs(r.songs)
     return r
   }, [q])
-  useFavoriteSync(setSongs)
 
   // 侧边栏收成图标栏时没有搜索框，页面内自带一个
   useEffect(() => { setText(q) }, [q])

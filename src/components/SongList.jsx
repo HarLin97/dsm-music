@@ -3,7 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { Link } from 'react-router-dom'
 import { usePlayer, useUI } from '../store'
 import { fmtTime } from '../lib'
-import { Cover, HeartIcon, SONG_DRAG_TYPE, songDrag, useScrollEl, useSongMenu } from './common'
+import { Cover, useScrollEl, useSongMenu } from './common'
 import * as Icon from '../icons'
 
 const ROW = 52
@@ -12,7 +12,7 @@ const HEAD = 34
 /**
  * 歌曲列表（虚拟滚动）
  * - 单击选中，Ctrl/⌘ 多选，Shift 连选；↑↓/Home/End 移动，Enter 播放，Ctrl+A 全选
- * - 右键对已选歌曲操作；可把已选歌曲拖到侧栏的播放列表 / 喜欢
+ * - 右键对已选歌曲操作
  * - variant: 'default' 带封面/艺人/专辑列；'album' 显示曲目号
  * - 列随容器宽度收起（容器查询，不依赖窗口宽度，因此与侧边面板是否展开无关）
  */
@@ -88,23 +88,6 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
      
   }, [])
 
-  const onDragStart = useCallback((e, i) => {
-    let list
-    if (selRef.current.has(i)) list = picked()
-    else { list = [viewRef.current[i]]; setSel(new Set([i])); anchor.current = i }
-    songDrag.songs = list
-    e.dataTransfer.effectAllowed = 'copy'
-    e.dataTransfer.setData(SONG_DRAG_TYPE, String(list.length))
-    e.dataTransfer.setData('text/plain', list.map((s) => s.title).join('\n'))
-    const g = document.createElement('div')
-    g.className = 'drag-ghost'
-    g.textContent = list.length > 1 ? `${list.length} 首歌曲` : list[0].title
-    document.body.appendChild(g)
-    e.dataTransfer.setDragImage(g, 12, 14)
-    setTimeout(() => g.remove(), 0)
-     
-  }, [])
-
   const onKeyDown = (e) => {
     const n = view.length
     if (!n) return
@@ -164,7 +147,6 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
         <div role="columnheader" {...sortProps('title')} data-col="title">歌曲 {arrow('title')}</div>
         {variant === 'default' && <div role="columnheader" {...sortProps('artist')} data-col="artist">艺人 {arrow('artist')}</div>}
         {variant === 'default' && <div role="columnheader" {...sortProps('album')} data-col="album">专辑 {arrow('album')}</div>}
-        <div className="c-fav" aria-hidden="true" />
         <div role="columnheader" {...sortProps('duration')} data-col="time" style={{ textAlign: 'right' }}>时长 {arrow('duration')}</div>
         <div className="c-more" aria-hidden="true" />
       </div>
@@ -185,7 +167,6 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
               onSelect={onSelect}
               onPlay={onPlay}
               onMenu={onMenu}
-              onDragStart={onDragStart}
             />
           )
         })}
@@ -194,8 +175,7 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
   )
 }
 
-const Row = memo(function Row({ song, index, top, variant, albumArtist, isCurrent, playing, selected, onSelect, onPlay, onMenu, onDragStart }) {
-  const toggleFavorite = usePlayer((s) => s.toggleFavorite)
+const Row = memo(function Row({ song, index, top, variant, albumArtist, isCurrent, playing, selected, onSelect, onPlay, onMenu }) {
   const toggle = usePlayer((s) => s.toggle)
   const showArtist = variant === 'album' && albumArtist && song.artist !== albumArtist
 
@@ -218,13 +198,11 @@ const Row = memo(function Row({ song, index, top, variant, albumArtist, isCurren
       aria-rowindex={index + 1}
       aria-selected={selected}
       data-i={index}
-      draggable
       className={`song-row ${index % 2 ? 'odd' : ''} ${isCurrent ? 'current' : ''} ${selected ? 'selected' : ''} ${index < 18 ? 'enter' : ''}`}
       style={{ transform: `translateY(${top}px)`, '--i': index }}
       onClick={(e) => onSelect(index, e)}
       onDoubleClick={() => onPlay(index)}
       onContextMenu={(e) => onMenu(e, index)}
-      onDragStart={(e) => onDragStart(e, index)}
     >
       {variant === 'album' ? (
         <div className="c-num" role="gridcell">
@@ -254,19 +232,6 @@ const Row = memo(function Row({ song, index, top, variant, albumArtist, isCurren
       {variant === 'default' && (
         <div className="c-album" role="gridcell" title={song.album}>{song.albumId ? <Link to={`/album/${song.albumId}`} draggable={false} onClick={(e) => e.stopPropagation()}>{song.album}</Link> : song.album}</div>
       )}
-      <div className="c-fav" role="gridcell">
-        <button
-          className={`icon-btn fav ${song.favorite ? 'on' : ''}`}
-          tabIndex={-1}
-          onClick={(e) => { e.stopPropagation(); toggleFavorite(song) }}
-          onDoubleClick={(e) => e.stopPropagation()}
-          title={song.favorite ? '取消喜欢' : '喜欢'}
-          aria-label={song.favorite ? '取消喜欢' : '喜欢'}
-          aria-pressed={song.favorite}
-        >
-          <HeartIcon on={song.favorite} size={15} />
-        </button>
-      </div>
       <div className="c-time" role="gridcell">{fmtTime(song.duration)}</div>
       <div className="c-more" role="gridcell">
         <button

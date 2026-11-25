@@ -7,10 +7,6 @@ import * as Icon from '../icons'
 export const ScrollCtx = createContext({ current: null })
 export const useScrollEl = () => useContext(ScrollCtx)
 
-// 拖拽歌曲到侧边栏播放列表时的载荷（dataTransfer 只能在 drop 时读取，这里用模块变量传递对象）
-export const songDrag = { songs: [] }
-export const SONG_DRAG_TYPE = 'application/x-fnmusic-songs'
-
 // ---------- 封面（加载、排队与缓存见 src/covers.js） ----------
 // size：显示尺寸（px，用于布局）；px：向服务器请求的图片尺寸（160 / 600 / 1024），列表小图用 160 可大幅减少流量
 export function Cover({ coverId, size, px = 600, round, className = '', alt = '', icon = 'note' }) {
@@ -90,19 +86,6 @@ export function PageHeader({ title, children }) {
       {children && <div className="page-header-actions">{children}</div>}
     </div>
   )
-}
-
-// ---------- 红心：点亮时弹出并扩散一圈光环 ----------
-export function HeartIcon({ on, size = 16 }) {
-  const prev = useRef(on)
-  const [pop, setPop] = useState(false)
-  useEffect(() => {
-    let t
-    if (on && !prev.current) { setPop(true); t = setTimeout(() => setPop(false), 700) }
-    prev.current = on
-    return () => clearTimeout(t)
-  }, [on])
-  return <span className={`heart ${pop ? 'pop' : ''}`}>{on ? <Icon.HeartFill size={size} /> : <Icon.Heart size={size} />}</span>
 }
 
 // ---------- 分段控件：高亮块带弹簧滑动到所选项 ----------
@@ -395,10 +378,8 @@ export function Toast() {
 export function useSongMenu() {
   const navigate = useNavigate()
   return (songs, { extra = [] } = {}) => {
-    const ui = useUI.getState()
     const p = usePlayer.getState()
     const one = songs.length === 1 ? songs[0] : null
-    const pls = ui.playlists
     const many = songs.length > 1
     return [
       many && { label: `已选择 ${songs.length} 首歌曲`, disabled: true },
@@ -406,33 +387,9 @@ export function useSongMenu() {
       { label: '播放下一首', icon: Icon.PlayNext, onClick: () => p.playNext(songs) },
       { label: '稍后播放', icon: Icon.PlayLater, onClick: () => p.addToQueue(songs) },
       '-',
-      {
-        label: '添加到播放列表',
-        children: [
-          {
-            label: '新建播放列表…',
-            icon: Icon.Plus,
-            onClick: () => ui.openDialog({ title: '新建播放列表', input: true, placeholder: '播放列表名称', confirmText: '创建', onConfirm: (name) => ui.createPlaylist(name, songs) }),
-          },
-          pls.length ? '-' : null,
-          ...pls.map((pl) => ({ label: pl.name, onClick: () => ui.addToPlaylist(pl, songs) })),
-        ],
-      },
-      one && { label: one.favorite ? '取消喜欢' : '喜欢', icon: one.favorite ? Icon.HeartFill : Icon.Heart, onClick: () => p.toggleFavorite(one) },
-      many && { label: '喜欢', icon: Icon.Heart, onClick: () => ui.favoriteSongs(songs) },
-      '-',
       one?.albumId && { label: '前往专辑', icon: Icon.AlbumIcon, onClick: () => navigate(`/album/${one.albumId}`) },
       one?.artistId && { label: '前往艺人', icon: Icon.Mic, onClick: () => navigate(`/artist/${one.artistId}`) },
       ...(extra.length ? ['-', ...extra] : []),
     ]
   }
-}
-
-// 同步“喜欢”状态到本地列表
-export function useFavoriteSync(setList) {
-  useEffect(() => {
-    const h = (e) => setList((list) => list && list.map((s) => (s.id === e.detail.id ? { ...s, favorite: e.detail.favorite } : s)))
-    window.addEventListener('dsm:favorite-changed', h)
-    return () => window.removeEventListener('dsm:favorite-changed', h)
-  }, [setList])
 }

@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams, useLocation } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { api } from '../api'
-import { usePlayer, useUI } from '../store'
+import { useUI } from '../store'
 import { fmtTotal, useAsync } from '../lib'
 import { AlbumCard, Shelf } from '../components/Cards'
 import SongList from '../components/SongList'
-import { Cover, Empty, ErrorBox, Loading, PlayButtons, useFavoriteSync, usePageTitle, useSongMenu } from '../components/common'
-import { deletePlaylist, renamePlaylist } from '../components/Sidebar'
+import { Cover, Empty, ErrorBox, Loading, PlayButtons, usePageTitle, useSongMenu } from '../components/common'
 import * as Icon from '../icons'
 
 const totalSec = (songs) => songs.reduce((t, s) => t + (s.duration || 0), 0)
@@ -22,7 +21,6 @@ export function AlbumDetail() {
     const s0 = sorted[0]
     return album?.id ? album : { id, name: s0?.album || '专辑', artist: s0?.artist || '', artistId: s0?.artistId, coverId: s0?.coverId, year: s0?.year }
   }, [id])
-  useFavoriteSync(setSongs)
   usePageTitle(album?.name)
 
   if (loading && !album) return <div className="page"><Loading /></div>
@@ -81,7 +79,6 @@ export function ArtistDetail() {
     albums.sort((a, b) => (b.year || 0) - (a.year || 0))
     return { artist, albums }
   }, [id])
-  useFavoriteSync(setSongs)
   const [showAll, setShowAll] = useState(false)
   useEffect(() => setShowAll(false), [id])
   usePageTitle(data?.artist?.name)
@@ -125,13 +122,10 @@ export function ArtistDetail() {
 
 export function PlaylistDetail() {
   const { id } = useParams()
-  const navigate = useNavigate()
-  const location = useLocation()
   const playlists = useUI((s) => s.playlists)
   const pl = playlists.find((p) => p.id === id)
   const [songs, setSongs] = useState(null)
   const [error, setError] = useState(null)
-  // 只采用最近一次请求的结果：快速切换播放列表时，旧请求晚到不会覆盖新列表
   const seq = useRef(0)
   const load = useCallback(() => {
     const n = ++seq.current
@@ -141,24 +135,7 @@ export function PlaylistDetail() {
   }, [id])
 
   useEffect(() => { setSongs(null); setError(null); load() }, [load])
-  useEffect(() => {
-    const h = (e) => e.detail === id && load()
-    window.addEventListener('dsm:playlist-changed', h)
-    return () => window.removeEventListener('dsm:playlist-changed', h)
-  }, [id, load])
-  useFavoriteSync(setSongs)
   usePageTitle(pl?.name)
-
-  const remove = async (list) => {
-    const ids = new Set(list.map((x) => x.id))
-    try {
-      await api.removeFromPlaylist(id, [...ids])
-      setSongs((s) => s.filter((x) => !ids.has(x.id)))
-      useUI.getState().loadPlaylists()
-    } catch (e) {
-      useUI.getState().showToast('移除失败：' + e.message)
-    }
-  }
 
   const coverId = songs?.find((x) => x.coverId)?.coverId
   const covers = [...new Set((songs || []).map((s) => s.coverId).filter(Boolean))].slice(0, 4)
@@ -175,36 +152,13 @@ export function PlaylistDetail() {
           <div className="detail-kind">播放列表</div>
           <h1 className="detail-title">{pl?.name || '播放列表'}</h1>
           <div className="detail-meta">{songs ? `${songs.length} 首歌曲${songs.length ? ` · ${fmtTotal(totalSec(songs))}` : ''}` : ' '}</div>
-          <div className="detail-actions">
-            <PlayButtons songs={songs} />
-            {pl && (
-              <button
-                className="icon-btn round-more"
-                aria-label="更多"
-                title="更多"
-                onClick={(e) => {
-                  const r = e.currentTarget.getBoundingClientRect()
-                  useUI.getState().openMenu(r.left, r.bottom + 6, [
-                    { label: '播放下一首', icon: Icon.PlayNext, disabled: !songs?.length, onClick: () => usePlayer.getState().playNext(songs) },
-                    { label: '稍后播放', icon: Icon.PlayLater, disabled: !songs?.length, onClick: () => usePlayer.getState().addToQueue(songs) },
-                    '-',
-                    { label: '重命名', icon: Icon.Edit, onClick: () => renamePlaylist(pl) },
-                    { label: '删除播放列表', icon: Icon.Trash, danger: true, onClick: () => deletePlaylist(pl, navigate, location) },
-                  ])
-                }}
-              >
-                <Icon.More size={18} />
-              </button>
-            )}
-          </div>
+          <div className="detail-actions"><PlayButtons songs={songs} /></div>
         </div>
       </div>
       {!songs && !error && <Loading />}
       {error && <ErrorBox error={error} onRetry={load} />}
-      {songs && !songs.length && <Empty title="这个播放列表是空的" sub="在任意歌曲上点按右键，选择“添加到播放列表”。" icon={Icon.ListIcon} />}
-      {songs && songs.length > 0 && (
-        <SongList songs={songs} extraMenu={(picked) => [{ label: '从播放列表中移除', icon: Icon.Trash, danger: true, onClick: () => remove(picked) }]} />
-      )}
+      {songs && !songs.length && <Empty title="这个播放列表是空的" sub="请在群晖 Audio Station 中添加歌曲。" icon={Icon.ListIcon} />}
+      {songs && songs.length > 0 && <SongList songs={songs} />}
     </div>
   )
 }
