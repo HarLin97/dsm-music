@@ -14,6 +14,12 @@ describe('createDsmClient', () => {
     const url = fetchImpl.mock.calls[0][0]
     expect(url).toContain('/webapi/auth.cgi')
     expect(url).toContain('otp_code=123456')
+    // loginParams 的通用字段不能被 apiUrl 的默认值覆盖
+    expect(url).toContain('api=SYNO.API.Auth')
+    expect(url).toContain('method=login')
+    expect(url).toContain('session=AudioStation')
+    expect(url).toContain('account=demo')
+    expect(url).toContain('passwd=demo')
   })
 
   it('login 失败返回错误码', async () => {
@@ -21,9 +27,34 @@ describe('createDsmClient', () => {
     await expect(client.login('http://nas', { account: 'demo', password: 'demo' })).resolves.toEqual({ ok: false, code: 406 })
   })
 
+  it('login 非 JSON 500 返回状态码', async () => {
+    const client = createDsmClient({ fetchImpl: async () => ({ status: 500, text: async () => 'oops' }) })
+    await expect(client.login('http://nas', { account: 'demo', password: 'demo' })).resolves.toEqual({ ok: false, code: 500 })
+  })
+
+  it('login 成功但缺少 sid 且 HTTP 失败时退回状态码', async () => {
+    const client = createDsmClient({ fetchImpl: async () => ({ status: 502, text: async () => JSON.stringify({ success: true, data: {} }) }) })
+    await expect(client.login('http://nas', { account: 'demo', password: 'demo' })).resolves.toEqual({ ok: false, code: 502 })
+  })
+
   it('queryInfo 返回 API 描述', async () => {
     const client = createDsmClient({ fetchImpl: async () => response({ success: true, data: { 'SYNO.AudioStation.Song': { path: 'entry.cgi' } } }) })
     await expect(client.queryInfo('http://nas')).resolves.toEqual({ 'SYNO.AudioStation.Song': { path: 'entry.cgi' } })
+  })
+
+  it('queryInfo 在 success 非 true 时返回空对象', async () => {
+    const client = createDsmClient({ fetchImpl: async () => response({ success: false, error: { code: 105 } }) })
+    await expect(client.queryInfo('http://nas')).resolves.toEqual({})
+  })
+
+  it('queryInfo 非 JSON 响应返回空对象', async () => {
+    const client = createDsmClient({ fetchImpl: async () => ({ status: 200, text: async () => '<html>oops</html>' }) })
+    await expect(client.queryInfo('http://nas')).resolves.toEqual({})
+  })
+
+  it('queryInfo 网络失败向上抛错', async () => {
+    const client = createDsmClient({ fetchImpl: async () => { throw new Error('network down') } })
+    await expect(client.queryInfo('http://nas')).rejects.toThrow('network down')
   })
 
   it('call 附带 sid 与 SynoToken', async () => {
@@ -36,19 +67,28 @@ describe('createDsmClient', () => {
     expect(seen[0].url).toContain('limit=5')
   })
 
+  it('call 默认使用 entry.cgi 且无 sid 时也可调用', async () => {
+    const seen = []
+    const client = createDsmClient({ fetchImpl: async (url, opts) => { seen.push({ url, opts }); return response({ success: true, data: { songs: [] } }) } })
+    await expect(client.call('http://nas', { api: 'SYNO.AudioStation.Song', method: 'list' })).resolves.toEqual({ success: true, data: { songs: [] } })
+    expect(seen[0].url).toContain('/webapi/entry.cgi')
+    expect(seen[0].url).not.toContain('_sid=')
+    expect(seen[0].opts.headers).toEqual({})
+  })
+
   it('非 JSON 响应不会抛解析异常', async () => {
     const client = createDsmClient({ fetchImpl: async () => ({ status: 500, text: async () => 'oops' }) })
     await expect(client.call('http://nas', { api: 'X', method: 'y' })).resolves.toEqual({ success: false, error: { code: 500 } })
   })
 
-  it('login 非 JSON 500 返回状态码', async () => {
-    const client = createDsmClient({ fetchImpl: async () => ({ status: 500, text: async () => 'oops' }) })
-    await expect(client.login('http://nas', { account: 'demo', password: 'demo' })).resolves.toEqual({ ok: false, code: 500 })
-  })
-
-  it('queryInfo 在网络失败时返回空对象', async () => {
-    const client = createDsmClient({ fetchImpl: async () => { throw new Error('network down') } })
-    await expect(client.queryInfo('http://nas')).resolves.toEqual({})
+  it('logout 携带会话参数与 Cookie', async () => {
+    const seen = []
+    const client = createDsmClient({ fetchImpl: async (url, opts) => { seen.push({ url, opts }); return response({ success: true }) } })
+    await expect(client.logout('http://nas', { sid: 's1' })).resolves.toEqual({ ok: true })
+    expect(seen[0].url).toContain('method=logout')
+    expect(seen[0].url).toContain('session=AudioStation')
+    expect(seen[0].url).toContain('_sid=s1')
+    expect(seen[0].opts.headers).toEqual({ Cookie: 'id=s1' })
   })
 
   it('logout 吞掉非法 base 与网络错误', async () => {
