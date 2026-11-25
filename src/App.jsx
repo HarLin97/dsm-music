@@ -21,9 +21,9 @@ function useThemeSync() {
   const theme = useUI((s) => s.theme)
   const full = useUI((s) => s.fullPlayer)
   useEffect(() => {
-    window.fn.setTheme(theme)
+    window.dsm.setTheme(theme)
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => window.fn.setOverlay({ symbolColor: full || mq.matches ? '#ffffff' : '#1d1d1f' })
+    const apply = () => window.dsm.setOverlay({ symbolColor: full || mq.matches ? '#ffffff' : '#1d1d1f' })
     apply()
     mq.addEventListener('change', apply)
     return () => mq.removeEventListener('change', apply)
@@ -67,7 +67,7 @@ function useShortcuts() {
       if (e.code === 'Space' && !isInteractive(e.target)) { e.preventDefault(); p.toggle() }
     }
     window.addEventListener('keydown', k)
-    const off = window.fn.onNav?.((d) => navigate(d))
+    const off = window.dsm.onNav?.((d) => navigate(d))
     return () => { window.removeEventListener('keydown', k); off?.() }
   }, [navigate])
 }
@@ -142,8 +142,8 @@ function Main() {
 
   useEffect(() => {
     const h = () => setRefresh((n) => n + 1)
-    window.addEventListener('fn:refresh', h)
-    return () => window.removeEventListener('fn:refresh', h)
+    window.addEventListener('dsm:refresh', h)
+    return () => window.removeEventListener('dsm:refresh', h)
   }, [])
 
   const onScroll = (e) => {
@@ -219,18 +219,18 @@ export default function App() {
   useEffect(() => {
     restore()
     const lost = () => useAuth.setState({ status: 'out' })
-    window.addEventListener('fn:auth-lost', lost)
+    window.addEventListener('dsm:auth-lost', lost)
     useUI.getState().loadLyricsPrefs()
-    const off = window.fn.onLyricsSettings?.(() => useUI.getState().openLyricsSettings())
+    const off = window.dsm.onLyricsSettings?.(() => useUI.getState().openLyricsSettings())
     return () => {
-      window.removeEventListener('fn:auth-lost', lost)
+      window.removeEventListener('dsm:auth-lost', lost)
       off?.()
     }
   }, [restore])
 
   return (
     <HashRouter>
-      <div className={`root platform-${window.fn?.platform} ${status === 'in' && wallpaper.on ? 'wp' : ''}`} style={status === 'in' ? wallpaper.vars || undefined : undefined}>
+      <div className={`root platform-${window.dsm?.platform} ${status === 'in' && wallpaper.on ? 'wp' : ''}`} style={status === 'in' ? wallpaper.vars || undefined : undefined}>
         {status === 'loading' && <div className="boot"><Spinner size={32} /></div>}
         {status === 'out' && <Login />}
         {status === 'in' && <Shell />}

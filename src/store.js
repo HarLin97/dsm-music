@@ -88,7 +88,7 @@ export const useUI = create((set, get) => ({
   },
   setTheme(mode) {
     LS.set('theme', mode)
-    window.fn.setTheme(mode)
+    window.dsm.setTheme(mode)
     set({ theme: mode })
   },
   setPalette(id) {
@@ -105,7 +105,7 @@ export const useUI = create((set, get) => ({
   // 读取自选壁纸（即使当前用的是内置壁纸，也要给设置面板显示缩略图）；
   // 文件不在了（例如换了电脑数据目录）而当前又选着它，就退回无壁纸
   async loadWallpaper() {
-    const r = await window.fn.getWallpaper?.().catch(() => null)
+    const r = await window.dsm.getWallpaper?.().catch(() => null)
     if (!r?.data) {
       if (get().wallpaper.kind === 'custom') get().setWallpaper({ kind: 'none' })
       return
@@ -115,14 +115,14 @@ export const useUI = create((set, get) => ({
     if (old) URL.revokeObjectURL(old)
   },
   async chooseWallpaper() {
-    const r = await window.fn.chooseWallpaper()
+    const r = await window.dsm.chooseWallpaper()
     if (r.cancelled) return
     if (!r.ok) return get().showToast(r.error || '无法使用这张图片')
     get().setWallpaper({ kind: 'custom' })
     await get().loadWallpaper()
   },
   async removeCustomWallpaper() {
-    await window.fn.clearWallpaper()
+    await window.dsm.clearWallpaper()
     const old = get().wallpaperUrl
     if (old) URL.revokeObjectURL(old)
     set({ wallpaperUrl: '' })
@@ -133,13 +133,13 @@ export const useUI = create((set, get) => ({
   openLyricsSettings: () => set({ lyricsSettingsOpen: true }),
   closeLyricsSettings: () => set({ lyricsSettingsOpen: false }),
   async loadLyricsPrefs() {
-    const r = await window.fn.lyricsGet?.().catch(() => null)
+    const r = await window.dsm.lyricsGet?.().catch(() => null)
     if (!r) return
     set({ floatingLyrics: !!r.on, lyricsStyle: r.style || {} })
     get().loadLyricsBackground()
   },
   async loadLyricsBackground() {
-    const r = await window.fn.getLyricsBackground?.().catch(() => null)
+    const r = await window.dsm.getLyricsBackground?.().catch(() => null)
     const old = get().lyricsBackgroundUrl
     if (!r?.data) {
       if (old) URL.revokeObjectURL(old)
@@ -152,21 +152,21 @@ export const useUI = create((set, get) => ({
     if (old) URL.revokeObjectURL(old)
   },
   async chooseLyricsBackground() {
-    const r = await window.fn.chooseLyricsBackground?.()
+    const r = await window.dsm.chooseLyricsBackground?.()
     if (r?.cancelled) return false
     if (!r?.ok) { get().showToast(r?.error || '无法使用这张图片'); return false }
     await get().loadLyricsBackground()
     return true
   },
   async removeLyricsBackground() {
-    await window.fn.clearLyricsBackground?.()
+    await window.dsm.clearLyricsBackground?.()
     const old = get().lyricsBackgroundUrl
     if (old) URL.revokeObjectURL(old)
     set({ lyricsBackgroundUrl: '' })
   },
   async setFloatingLyrics(on) {
     set({ floatingLyrics: !!on })
-    const v = await window.fn.lyricsSetOn?.(!!on).catch(() => !!on)
+    const v = await window.dsm.lyricsSetOn?.(!!on).catch(() => !!on)
     set({ floatingLyrics: !!v })
   },
   async setLyricsStyle(patch) {
@@ -174,14 +174,14 @@ export const useUI = create((set, get) => ({
     set({ lyricsStyle })
     const seq = (get().lyricsStyleSeq || 0) + 1
     set({ lyricsStyleSeq: seq })
-    const saved = await window.fn.lyricsSetStyle?.(patch).catch(() => lyricsStyle)
+    const saved = await window.dsm.lyricsSetStyle?.(patch).catch(() => lyricsStyle)
     if (get().lyricsStyleSeq !== seq) return
     set({ lyricsStyle: saved || lyricsStyle })
   },
   async resetLyricsStyle() {
     const seq = (get().lyricsStyleSeq || 0) + 1
     set({ lyricsStyle: {}, lyricsStyleSeq: seq })
-    const saved = await window.fn.lyricsResetStyle?.().catch(() => ({}))
+    const saved = await window.dsm.lyricsResetStyle?.().catch(() => ({}))
     if (get().lyricsStyleSeq !== seq) return
     set({ lyricsStyle: saved || {} })
   },
@@ -206,7 +206,7 @@ export const useUI = create((set, get) => ({
     if (!todo.length) return get().showToast('已在“喜欢的歌曲”中')
     try {
       await Promise.all(todo.map((s) => trackFavorite(api.setFavorite(s.id, true))))
-      todo.forEach((s) => window.dispatchEvent(new CustomEvent('fn:favorite-changed', { detail: { id: s.id, favorite: true } })))
+      todo.forEach((s) => window.dispatchEvent(new CustomEvent('dsm:favorite-changed', { detail: { id: s.id, favorite: true } })))
       get().showToast(`已将 ${todo.length} 首歌曲添加到“喜欢的歌曲”`)
     } catch (e) { get().showToast('操作失败：' + e.message) }
   },
@@ -215,7 +215,7 @@ export const useUI = create((set, get) => ({
       await api.addToPlaylist(pl.id, songs.map((s) => s.id))
       get().showToast(`已添加到“${pl.name}”`)
       get().loadPlaylists()
-      window.dispatchEvent(new CustomEvent('fn:playlist-changed', { detail: pl.id }))
+      window.dispatchEvent(new CustomEvent('dsm:playlist-changed', { detail: pl.id }))
     } catch (e) { get().showToast('添加失败：' + e.message) }
   },
 }))
@@ -226,14 +226,14 @@ export const useAuth = create((set) => ({
   username: '',
   server: '',
   async restore() {
-    const r = await window.fn.restore()
+    const r = await window.dsm.restore()
     if (r.ok) {
       set({ status: 'in', username: r.username, server: r.server })
       useUI.getState().loadPlaylists()
     } else set({ status: 'out' })
   },
   async login(form) {
-    const r = await window.fn.login(form)
+    const r = await window.dsm.login(form)
     if (r.ok) {
       set({ status: 'in', username: r.username, server: r.server })
       useUI.getState().loadPlaylists()
@@ -242,7 +242,7 @@ export const useAuth = create((set) => ({
   },
   async logout() {
     usePlayer.getState().stop()
-    await window.fn.logout()
+    await window.dsm.logout()
     invalidate('')
     set({ status: 'out', username: '' })
   },
@@ -418,14 +418,14 @@ export const usePlayer = create((set, get) => ({
     const patch = (list) => list.map((s) => (s.id === song.id ? { ...s, favorite: on } : s))
     set({ queue: patch(get().queue), original: patch(get().original) })
     const req = trackFavorite(api.setFavorite(song.id, on))
-    window.dispatchEvent(new CustomEvent('fn:favorite-changed', { detail: { id: song.id, favorite: on } }))
+    window.dispatchEvent(new CustomEvent('dsm:favorite-changed', { detail: { id: song.id, favorite: on } }))
     try {
       await req
       useUI.getState().showToast(on ? '已添加到“喜欢的歌曲”' : '已从“喜欢的歌曲”移除')
     } catch (e) {
       const undo = (list) => list.map((s) => (s.id === song.id ? { ...s, favorite: !on } : s))
       set({ queue: undo(get().queue), original: undo(get().original) })
-      window.dispatchEvent(new CustomEvent('fn:favorite-changed', { detail: { id: song.id, favorite: !on } }))
+      window.dispatchEvent(new CustomEvent('dsm:favorite-changed', { detail: { id: song.id, favorite: !on } }))
       useUI.getState().showToast('操作失败：' + e.message)
     }
   },
@@ -582,12 +582,12 @@ function broadcast() {
   if (key === lastKey && !jumped && now - lastSync.at < 1000) return
   lastKey = key
   lastSync = { at: now, time: s.currentTime, playing: s.playing }
-  window.fn?.setPlayerState?.({ ...state, currentTime: s.currentTime, at: now })
+  window.dsm?.setPlayerState?.({ ...state, currentTime: s.currentTime, at: now })
 }
 usePlayer.subscribe(broadcast)
 useUI.subscribe((s, prev) => { if (s.motion !== prev.motion || s.palette !== prev.palette) broadcast() })
 
-window.fn?.onPlayerCommand?.((cmd, arg) => {
+window.dsm?.onPlayerCommand?.((cmd, arg) => {
   const p = usePlayer.getState()
   const song = p.queue[p.index]
   if (cmd === 'toggle') p.toggle()
@@ -598,7 +598,7 @@ window.fn?.onPlayerCommand?.((cmd, arg) => {
 })
 
 // 悬浮歌词可能在浮窗 X 按钮 / 托盘 / 右键菜单里被开关，主进程广播后同步播放栏按钮状态
-window.fn?.onLyricsOnChanged?.((on) => useUI.setState({ floatingLyrics: !!on }))
+window.dsm?.onLyricsOnChanged?.((on) => useUI.setState({ floatingLyrics: !!on }))
 
 audio.addEventListener('play', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing' })
 audio.addEventListener('pause', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused' })

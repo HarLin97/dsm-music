@@ -22,7 +22,7 @@ writeFileSync(join(userData, 'prefs.json'), JSON.stringify({ bounds: { x: 0, y: 
 const app = await _electron.launch({
   executablePath: require('electron'),
   args: [root, '--no-sandbox', '--force-device-scale-factor=1.5'],
-  env: { ...process.env, NODE_ENV: 'production', FNM_USER_DATA: userData },
+  env: { ...process.env, NODE_ENV: 'production', DSM_USER_DATA: userData },
 })
 try {
   const win = await app.firstWindow()
@@ -90,7 +90,7 @@ try {
   await panel.getByRole('button', { name: '完成' }).click()
 
   // 悬浮球：展开状态，透明背景
-  await win.evaluate(() => window.fn.setPrefs({ ballMode: 'always' }))
+  await win.evaluate(() => window.dsm.setPrefs({ ballMode: 'always' }))
   let ball
   for (let i = 0; i < 100 && !(ball = app.windows().find((w) => w.url().includes('ball.html'))); i++) await sleep(100)
   await ball.emulateMedia({ colorScheme: 'dark' })

@@ -151,8 +151,8 @@ export function Favorites() {
   // 取消喜欢后从列表移除；新增喜欢则重新拉取
   useEffect(() => {
     const h = (e) => (e.detail.favorite ? load() : setState((s) => ({ ...s, items: s.items?.filter((x) => x.id !== e.detail.id) })))
-    window.addEventListener('fn:favorite-changed', h)
-    return () => window.removeEventListener('fn:favorite-changed', h)
+    window.addEventListener('dsm:favorite-changed', h)
+    return () => window.removeEventListener('dsm:favorite-changed', h)
   }, [])
   const { items, error } = state
   return (

@@ -9,17 +9,17 @@ const { createCoverCache, coverKey } = require('./coverCache')
 
 const isDev = process.env.NODE_ENV === 'development'
 // 自定义数据目录（自动化测试用，让每次测试都从干净的状态开始）
-if (process.env.FNM_USER_DATA) app.setPath('userData', path.resolve(process.env.FNM_USER_DATA))
+if (process.env.DSM_USER_DATA) app.setPath('userData', path.resolve(process.env.DSM_USER_DATA))
 
 // 默认 User-Agent 含应用名「飞牛音乐」（中文），飞牛 NAS 的网关遇到非 ASCII 请求头会直接返回 HTTP 500，
 // 因此必须在 ready 之前改成纯 ASCII。
-app.userAgentFallback = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36 FNMusic/${app.getVersion()}`
+app.userAgentFallback = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36 DSMusic/${app.getVersion()}`
 
-// 自定义协议：渲染进程所有请求（接口 / 封面 / 音频流）都经 fnm://srv/... 转发到飞牛，
+// 自定义协议：渲染进程所有请求（接口 / 封面 / 音频流）都经 dsm://srv/... 转发到飞牛，
 // 由主进程统一附带 music-token Cookie，渲染进程永远拿不到凭证。
 protocol.registerSchemesAsPrivileged([
   {
-    scheme: 'fnm',
+    scheme: 'dsm',
     privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true, bypassCSP: true },
   },
 ])
@@ -487,9 +487,9 @@ async function serveCover(u, target) {
   }
 }
 
-// ---------- fnm:// 协议代理 ----------
+// ---------- dsm:// 协议代理 ----------
 function registerProxy() {
-  protocol.handle('fnm', async (request) => {
+  protocol.handle('dsm', async (request) => {
     if (!state.base) return new Response('not configured', { status: 503 })
     const u = new URL(request.url)
     const target = state.base + u.pathname + u.search

@@ -27,7 +27,7 @@ writeFileSync(join(userData, 'prefs.json'), JSON.stringify({ bounds: { x: 0, y: 
 const app = await _electron.launch({
   executablePath: require('electron'),
   args: [root, '--no-sandbox', `--force-device-scale-factor=${SCALE}`],
-  env: { ...process.env, NODE_ENV: 'production', FNM_USER_DATA: userData },
+  env: { ...process.env, NODE_ENV: 'production', DSM_USER_DATA: userData },
 })
 const win = await app.firstWindow()
 win.setDefaultTimeout(20000)
@@ -187,7 +187,7 @@ await shoot('themes', async () => {
 })
 
 // ---------- 镜头 5：悬浮球（逐帧截图，保留透明背景，后期合成到桌面上） ----------
-await win.evaluate(() => window.fn.setPrefs({ ballMode: 'always' }))
+await win.evaluate(() => window.dsm.setPrefs({ ballMode: 'always' }))
 let ball
 for (let i = 0; i < 100 && !(ball = app.windows().find((w) => w.url().includes('ball.html'))); i++) await sleep(100)
 await ball.emulateMedia({ colorScheme: 'dark' })

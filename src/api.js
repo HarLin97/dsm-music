@@ -1,5 +1,5 @@
-// 飞牛音乐 API 封装。所有请求发往 fnm://srv/…，由主进程代理并附带 music-token。
-const BASE = 'fnm://srv'
+// 飞牛音乐 API 封装。所有请求发往 dsm://srv/…，由主进程代理并附带 music-token。
+const BASE = 'dsm://srv'
 
 export class ApiError extends Error {
   constructor(msg, code) {
@@ -44,10 +44,10 @@ async function call(path, opts) {
   let json = await raw(path, opts)
   if (json.code === 99999) {
     // token 失效：静默重登一次，并发请求共享同一次重登
-    reloginPromise ||= window.fn.relogin().finally(() => (reloginPromise = null))
+    reloginPromise ||= window.dsm.relogin().finally(() => (reloginPromise = null))
     const r = await reloginPromise
     if (!r.ok) {
-      window.dispatchEvent(new CustomEvent('fn:auth-lost'))
+      window.dispatchEvent(new CustomEvent('dsm:auth-lost'))
       throw new ApiError('登录已失效，请重新登录', 99999)
     }
     json = await raw(path, opts)

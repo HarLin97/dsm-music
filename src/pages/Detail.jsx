@@ -143,8 +143,8 @@ export function PlaylistDetail() {
   useEffect(() => { setSongs(null); setError(null); load() }, [load])
   useEffect(() => {
     const h = (e) => e.detail === id && load()
-    window.addEventListener('fn:playlist-changed', h)
-    return () => window.removeEventListener('fn:playlist-changed', h)
+    window.addEventListener('dsm:playlist-changed', h)
+    return () => window.removeEventListener('dsm:playlist-changed', h)
   }, [id, load])
   useFavoriteSync(setSongs)
   usePageTitle(pl?.name)

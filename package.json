@@ -1,7 +1,7 @@
 {
-  "name": "fn-music-apple",
+  "name": "dsm-music-desktop",
   "version": "1.3.0",
-  "description": "飞牛音乐 Windows 桌面客户端 · Apple Music 风格",
+  "description": "群晖音乐 Windows 桌面客户端 · Apple Music 风格",
   "main": "electron/main.js",
   "author": "FN Music",
   "license": "MIT",
@@ -39,10 +39,10 @@
     "wait-on": "^9.5.1",
     "zustand": "^5.0.15"
   },
-  "productName": "飞牛音乐",
+  "productName": "群晖音乐",
   "build": {
-    "appId": "com.fnmusic.apple",
-    "productName": "飞牛音乐",
+    "appId": "com.dsmusic.desktop",
+    "productName": "群晖音乐",
     "copyright": "MIT",
     "directories": {
       "output": "release",
@@ -76,15 +76,15 @@
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "perMachine": false,
-      "shortcutName": "飞牛音乐",
-      "uninstallDisplayName": "飞牛音乐",
-      "artifactName": "FN-Music-Setup-${version}.${ext}"
+      "shortcutName": "群晖音乐",
+      "uninstallDisplayName": "群晖音乐",
+      "artifactName": "DSM-Music-Setup-${version}.${ext}"
     },
     "electronDownload": {
       "mirror": "https://npmmirror.com/mirrors/electron/"
     },
     "portable": {
-      "artifactName": "FN-Music-Portable-${version}.${ext}"
+      "artifactName": "DSM-Music-Portable-${version}.${ext}"
     }
   },
   "engines": {

@@ -63,7 +63,7 @@
 
 ## 下载
 
-在 [Releases](https://github.com/Raduap/FN-Music-Apple/releases) 页面下载 `FN-Music-Setup-*.exe`（安装版）或 `FN-Music-Portable-*.exe`（便携版）。
+在 [Releases](https://github.com/Raduap/FN-Music-Apple/releases) 页面下载 `DSM-Music-Setup-*.exe`（安装版）或 `DSM-Music-Portable-*.exe`（便携版）。
 
 ## 开发
 
@@ -124,7 +124,7 @@ npm run mock
 ## 结构
 
 ```
-electron/main.js     主进程：fnm:// 协议代理（附带 music-token Cookie）、登录与凭证存储、窗口
+electron/main.js     主进程：dsm:// 协议代理（附带 music-token Cookie）、登录与凭证存储、窗口
 electron/util.js     主进程的纯函数：authx 签名、地址处理（可单元测试）
 electron/tray.js     系统托盘
 electron/ball.js     悬浮球窗口（ballGeometry.js 为吸附与定位计算，ballPreload.js 为其接口）
@@ -145,7 +145,7 @@ docs/                README 用的截图与宣传片
 e2e/                 端到端测试
 ```
 
-渲染进程的所有请求（接口、封面、音频流）都发往 `fnm://srv/...`，由主进程转发到 `<服务器>/music/...` 并附带 `music-token` Cookie，渲染进程接触不到凭证。
+渲染进程的所有请求（接口、封面、音频流）都发往 `dsm://srv/...`，由主进程转发到 `<服务器>/music/...` 并附带 `music-token` Cookie，渲染进程接触不到凭证。
 
 ## 说明
 

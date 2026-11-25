@@ -48,9 +48,9 @@ export default function Sidebar({ rail }) {
   const userMenu = async (e) => {
     const r = e.currentTarget.getBoundingClientRect()
     const motion = ui().motion
-    const [tray, coverCache] = await Promise.all([window.fn.trayInfo?.().catch(() => null), window.fn.coverCacheStats?.().catch(() => null)])
-    const setBallMode = (mode) => window.fn.setPrefs({ ballMode: mode }).then(() => ui().showToast({ always: '悬浮球将始终显示', hidden: '主窗口隐藏或最小化时显示悬浮球', off: '已关闭悬浮球' }[mode]))
-    const setCloseToTray = (on) => window.fn.setPrefs({ closeToTray: on }).then(() => ui().showToast(on ? '关闭窗口后将停留在系统托盘' : '关闭窗口将退出应用'))
+    const [tray, coverCache] = await Promise.all([window.dsm.trayInfo?.().catch(() => null), window.dsm.coverCacheStats?.().catch(() => null)])
+    const setBallMode = (mode) => window.dsm.setPrefs({ ballMode: mode }).then(() => ui().showToast({ always: '悬浮球将始终显示', hidden: '主窗口隐藏或最小化时显示悬浮球', off: '已关闭悬浮球' }[mode]))
+    const setCloseToTray = (on) => window.dsm.setPrefs({ closeToTray: on }).then(() => ui().showToast(on ? '关闭窗口后将停留在系统托盘' : '关闭窗口将退出应用'))
     ui().openMenu(rail ? r.right + 8 : r.left, rail ? r.bottom : r.top - 8, [
       { label: `${username} @ ${server.replace(/^https?:\/\//, '').replace(/\/music$/, '')}`, disabled: true },
       '-',
@@ -79,7 +79,7 @@ export default function Sidebar({ rail }) {
           { label: '退出应用', checked: !tray.closeToTray, onClick: () => setCloseToTray(false) },
         ],
       },
-      { label: '刷新资料库', onClick: () => { clearCache(); ui().loadPlaylists(); window.dispatchEvent(new CustomEvent('fn:refresh')) } },
+      { label: '刷新资料库', onClick: () => { clearCache(); ui().loadPlaylists(); window.dispatchEvent(new CustomEvent('dsm:refresh')) } },
       coverCache && { label: `清除封面缓存（${fmtBytes(coverCache.bytes)}）`, disabled: !coverCache.count, onClick: clearCovers },
       { label: '关于飞牛音乐', onClick: showAbout },
       '-',
@@ -185,14 +185,14 @@ function Item({ to, icon: Ic, children, end, accent, rail, onContextMenu, onDrop
 const fmtBytes = (n) => (n >= 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`)
 
 async function clearCovers() {
-  await window.fn.clearCoverCache()
+  await window.dsm.clearCoverCache()
   resetCovers()
-  window.dispatchEvent(new CustomEvent('fn:refresh'))
+  window.dispatchEvent(new CustomEvent('dsm:refresh'))
   useUI.getState().showToast('已清除封面缓存')
 }
 
 async function showAbout() {
-  const info = await window.fn.appInfo().catch(() => ({}))
+  const info = await window.dsm.appInfo().catch(() => ({}))
   useUI.getState().openDialog({
     title: '飞牛音乐',
     message: `版本 ${info.version || '未知'}\nElectron ${info.electron || '-'} · Chromium ${info.chrome || '-'}\n\n适用于 fnOS 飞牛音乐的 Apple Music 风格桌面客户端。`,
@@ -211,7 +211,7 @@ export function renamePlaylist(pl) {
     onConfirm: async (name) => {
       await api.renamePlaylist(pl.id, name)
       await ui.loadPlaylists()
-      window.dispatchEvent(new CustomEvent('fn:playlist-changed', { detail: pl.id }))
+      window.dispatchEvent(new CustomEvent('dsm:playlist-changed', { detail: pl.id }))
     },
   })
 }

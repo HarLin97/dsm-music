@@ -432,7 +432,7 @@ export function useSongMenu() {
 export function useFavoriteSync(setList) {
   useEffect(() => {
     const h = (e) => setList((list) => list && list.map((s) => (s.id === e.detail.id ? { ...s, favorite: e.detail.favorite } : s)))
-    window.addEventListener('fn:favorite-changed', h)
-    return () => window.removeEventListener('fn:favorite-changed', h)
+    window.addEventListener('dsm:favorite-changed', h)
+    return () => window.removeEventListener('dsm:favorite-changed', h)
   }, [setList])
 }

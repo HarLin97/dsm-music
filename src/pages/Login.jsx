@@ -15,7 +15,7 @@ export default function Login() {
   const cardRef = useRef(null)
 
   useEffect(() => {
-    window.fn.getPrefs().then((p) => {
+    window.dsm.getPrefs().then((p) => {
       if (p.lastServer) setServer(p.lastServer)
       if (p.lastMode === 'password') setMode('password')
       if (p.lastUser) setForm((f) => ({ ...f, username: p.lastUser }))
@@ -28,7 +28,7 @@ export default function Login() {
     if (!server.trim()) return
     const id = ++probeSeq.current
     const t = setTimeout(async () => {
-      const r = await window.fn.serverInfo(server)
+      const r = await window.dsm.serverInfo(server)
       if (id === probeSeq.current) setInfo(r.ok ? r : { error: r.error })
     }, 500)
     return () => clearTimeout(t)
@@ -39,7 +39,7 @@ export default function Login() {
     setBusy(true)
     setError('')
     const r = await login({ server, mode, ...form })
-    if (r.ok) window.fn.setPrefs({ lastServer: server, lastMode: mode, lastUser: mode === 'password' ? form.username : '' })
+    if (r.ok) window.dsm.setPrefs({ lastServer: server, lastMode: mode, lastUser: mode === 'password' ? form.username : '' })
     else if (!r.cancelled) {
       setError(r.error)
       // 登录失败：整张卡片左右抖动一下（Web Animations，不影响入场动画）

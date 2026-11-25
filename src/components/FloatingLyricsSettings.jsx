@@ -157,7 +157,7 @@ export function FloatingLyricsSettings() {
 
         <footer className="ap-foot">
           <button className="link-btn danger" onClick={() => ui().resetLyricsStyle()}>恢复默认样式</button>
-          <button className="link-btn" onClick={() => window.fn.lyricsResetPosition?.()}>重置位置</button>
+          <button className="link-btn" onClick={() => window.dsm.lyricsResetPosition?.()}>重置位置</button>
           <button className="btn btn-accent" onClick={close}>完成</button>
         </footer>
       </div>

@@ -47,7 +47,7 @@ async function launch() {
   app = await _electron.launch({
     executablePath: require('electron'),
     args: [root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
-    env: { ...process.env, NODE_ENV: 'production', FNM_USER_DATA: userData },
+    env: { ...process.env, NODE_ENV: 'production', DSM_USER_DATA: userData },
   })
   await app.firstWindow()
   // 主窗口（悬浮球是另一个窗口）
@@ -260,8 +260,8 @@ test('悬浮球：显示当前歌曲，并能控制播放', async (t) => {
   const title = await bar.locator('.pb-title').innerText()
   assert.equal(await ballVisible(), false, '默认只在主窗口隐藏时显示')
 
-  await win.evaluate(() => window.fn.setPrefs({ ballMode: 'always' }))
-  t.after(() => win.evaluate(() => window.fn.setPrefs({ ballMode: 'hidden' })).catch(() => {}))
+  await win.evaluate(() => window.dsm.setPrefs({ ballMode: 'always' }))
+  t.after(() => win.evaluate(() => window.dsm.setPrefs({ ballMode: 'hidden' })).catch(() => {}))
   const ball = await ballPage()
   await until(ballVisible, '“始终显示”时应显示悬浮球')
   ball.setDefaultTimeout(15000)
@@ -294,14 +294,14 @@ test('悬浮球：显示当前歌曲，并能控制播放', async (t) => {
   await ball.locator('.hud').waitFor()
 
   // 恢复默认：主窗口可见时隐藏
-  await win.evaluate(() => window.fn.setPrefs({ ballMode: 'hidden' }))
+  await win.evaluate(() => window.dsm.setPrefs({ ballMode: 'hidden' }))
   await until(async () => !(await ballVisible()), '“主窗口隐藏时显示”且主窗口可见时应隐藏悬浮球')
 })
 
 test('关闭窗口后停留在托盘，音乐继续播放', async () => {
-  const info = await win.evaluate(() => window.fn.trayInfo())
+  const info = await win.evaluate(() => window.dsm.trayInfo())
   assert.ok(info.available, '应已创建托盘图标')
-  await win.evaluate(() => window.fn.setPrefs({ closeToTray: true }))
+  await win.evaluate(() => window.dsm.setPrefs({ closeToTray: true }))
   await win.waitForFunction(() => !document.title.startsWith('⏸') && document.title !== '飞牛音乐')
 
   await closeMain()
@@ -364,7 +364,7 @@ test('悬浮球：主窗口反复显示 / 隐藏后，悬浮球仍可控制', as
 })
 
 test('关闭“最小化到托盘”后，关闭窗口即退出', async () => {
-  await win.evaluate(() => window.fn.setPrefs({ closeToTray: false }))
+  await win.evaluate(() => window.dsm.setPrefs({ closeToTray: false }))
   const exited = new Promise((resolve) => app.process().once('exit', resolve))
   await closeMain()
   await exited // 悬浮球窗口不应让应用继续留在后台
