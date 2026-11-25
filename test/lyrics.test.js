@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { hasTranslation, lineAt, lyricFrame, lyricPlaceholder, toLines } from '../src/lyrics.js'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../src/api.js'
+import { firstNonEmpty, hasTranslation, lineAt, loadLyrics, lyricFrame, lyricPlaceholder, toLines, withTimeout } from '../src/lyrics.js'
 
 describe('歌词', () => {
   const lines = toLines('[00:01.00]一\n[00:05.00]二\n[00:09.00]三')
@@ -100,5 +101,82 @@ describe('歌词', () => {
       const mono = toLines('[00:01.00]甲\n[00:05.00]乙')
       expect(lyricFrame(mono, 2)).toMatchObject({ index: 0, lyric: '甲', lyricTrans: '', nextLyric: '乙', nextLyricTrans: '' })
     })
+  })
+})
+
+describe('歌词加载策略', () => {
+  const delay = (ms) => new Promise((r) => setTimeout(r, ms))
+  const stubSources = ({ embedded, search, external }) => {
+    vi.spyOn(api, 'lyricsEmbedded').mockImplementation(embedded)
+    vi.spyOn(api, 'lyricsSearch').mockImplementation(search)
+    vi.stubGlobal('window', { dsm: { lyricsExternal: vi.fn(external) } })
+    return globalThis.window.dsm.lyricsExternal
+  }
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('NAS 内嵌歌词很快时直接返回，不请求 LRCLIB', async () => {
+    const external = stubSources({
+      embedded: async () => '[00:01.00]NAS',
+      search: async () => '',
+      external: async () => ({ lrc: '[00:01.00]LRCLIB' }),
+    })
+    const lines = await loadLyrics({ id: 'fast-nas-1', title: 'x', artist: 'y' })
+    expect(lines).toEqual([{ time: 1, text: 'NAS' }])
+    await delay(320)
+    expect(external).not.toHaveBeenCalled()
+    expect(api.lyricsSearch).not.toHaveBeenCalled()
+  })
+
+  it('NAS 搜索很慢时，LRCLIB 结果先到就立即使用', async () => {
+    stubSources({
+      embedded: async () => '',
+      search: () => new Promise(() => {}),
+      external: async () => ({ lrc: '[00:01.00]LRCLIB' }),
+    })
+    const t0 = Date.now()
+    const lines = await loadLyrics({ id: 'slow-nas-1', title: 'x', artist: 'y' })
+    expect(lines).toEqual([{ time: 1, text: 'LRCLIB' }])
+    expect(Date.now() - t0).toBeLessThan(500)
+  })
+
+  it('LRCLIB 为空时仍可使用 NAS 搜索结果', async () => {
+    stubSources({
+      embedded: async () => '',
+      search: async () => '[00:02.00]NAS search',
+      external: async () => ({ lrc: '' }),
+    })
+    const lines = await loadLyrics({ id: 'nas-search-1', title: 'x', artist: 'y' })
+    expect(lines).toEqual([{ time: 2, text: 'NAS search' }])
+  })
+
+  it('所有来源都没有歌词时返回空数组', async () => {
+    stubSources({
+      embedded: async () => '',
+      search: async () => '',
+      external: async () => ({ lrc: '' }),
+    })
+    await expect(loadLyrics({ id: 'empty-1', title: 'x', artist: 'y' })).resolves.toEqual([])
+  })
+
+  it('同一首歌并发加载只请求一次', async () => {
+    const embedded = vi.fn(async () => '[00:01.00]one')
+    stubSources({ embedded, search: async () => '', external: async () => ({ lrc: '' }) })
+    await Promise.all([
+      loadLyrics({ id: 'dedupe-1', title: 'x' }),
+      loadLyrics({ id: 'dedupe-1', title: 'x' }),
+    ])
+    expect(embedded).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('歌词并发工具', () => {
+  it('withTimeout 超时返回兜底值', async () => {
+    await expect(withTimeout(new Promise(() => {}), 20, 'fallback')).resolves.toBe('fallback')
+  })
+  it('firstNonEmpty 跳过空结果，使用第一个非空结果', async () => {
+    await expect(firstNonEmpty([Promise.resolve(''), Promise.resolve('B')])).resolves.toBe('B')
   })
 })

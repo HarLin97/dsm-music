@@ -6,6 +6,109 @@ const MAX = 200
 const done = new Map() // id -> lines（已加载）
 const pending = new Map() // id -> Promise<lines>
 
+// NAS 内嵌歌词通常几十毫秒内返回。超过宽限仍没有结果时不再等 NAS，
+// 让 LRCLIB 接管；LRCLIB 会提前并发发起，避免等 NAS 插件搜索超时后才开始。
+const NAS_GRACE = 600
+const EXTERNAL_DELAY = 250
+const EXTERNAL_TIMEOUT = 7000
+const SEARCH_TIMEOUT = 6000
+
+/**
+ * 带超时的 Promise。超时或失败时返回兜底值。
+ * 返回的 Promise 带 cancel()，供 firstNonEmpty 在已经拿到结果后清掉计时器。
+ */
+export function withTimeout(promise, ms, fallback = '') {
+  let timer = 0
+  let settled = false
+  const wrapped = new Promise((resolve) => {
+    timer = setTimeout(() => {
+      if (settled) return
+      settled = true
+      resolve(fallback)
+    }, ms)
+    Promise.resolve(promise).then(
+      (value) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        resolve(fallback)
+      },
+    )
+  })
+  wrapped.cancel = () => {
+    if (settled) return
+    settled = true
+    clearTimeout(timer)
+  }
+  return wrapped
+}
+
+/** 等待第一个非空结果；全部为空时返回空字符串。 */
+export function firstNonEmpty(promises) {
+  return new Promise((resolve) => {
+    const list = Array.isArray(promises) ? promises : []
+    let left = list.length
+    let finished = false
+    const finish = (value) => {
+      if (finished) return
+      finished = true
+      for (const p of list) p?.cancel?.()
+      resolve(value)
+    }
+    if (!left) return finish('')
+    for (const p of list) {
+      Promise.resolve(p).then(
+        (value) => {
+          if (String(value || '').trim()) finish(value)
+          else if (--left === 0) finish('')
+        },
+        () => { if (--left === 0) finish('') },
+      )
+    }
+  })
+}
+
+function externalLyrics(meta) {
+  try {
+    const p = globalThis.window?.dsm?.lyricsExternal?.({
+      title: meta.title,
+      artist: meta.artist,
+      album: meta.album,
+      duration: meta.duration,
+    })
+    if (!p) return Promise.resolve('')
+    return Promise.resolve(p).then((r) => r?.lrc || '').catch(() => '')
+  } catch {
+    return Promise.resolve('')
+  }
+}
+
+async function fetchLyricsText(meta) {
+  let external = null
+  const startExternal = () => (external ||= externalLyrics(meta))
+
+  const timer = setTimeout(startExternal, EXTERNAL_DELAY)
+  let embedded
+  try {
+    embedded = await withTimeout(api.lyricsEmbedded(meta), NAS_GRACE)
+  } finally {
+    clearTimeout(timer)
+  }
+  if (String(embedded || '').trim()) return embedded
+
+  startExternal()
+  return firstNonEmpty([
+    withTimeout(external, EXTERNAL_TIMEOUT),
+    withTimeout(api.lyricsSearch(meta), SEARCH_TIMEOUT),
+  ])
+}
+
 // LRC 解析；没有时间戳的纯文本歌词也保留（time = -1，不滚动）
 export function toLines(text) {
   const lines = parseLrc(text)
@@ -68,21 +171,7 @@ export function loadLyrics(song) {
   if (!pending.has(id)) {
     const meta = typeof song === 'string' ? { id } : song
     pending.set(id, (async () => {
-      let text = ''
-      // 1) NAS 自己的歌词（getlyrics，空则 searchlyrics 走 NAS 歌词插件）
-      try { text = await api.lyrics(meta) } catch {}
-      // 2) NAS 没有歌词时用 LRCLIB（主进程代理，渲染进程不直连外网）
-      if (!String(text || '').trim()) {
-        try {
-          const r = await window.dsm?.lyricsExternal?.({
-            title: meta.title,
-            artist: meta.artist,
-            album: meta.album,
-            duration: meta.duration,
-          })
-          text = r?.lrc || ''
-        } catch {}
-      }
+      const text = await fetchLyricsText(meta)
       const lines = toLines(text)
       done.set(id, lines)
       if (done.size > MAX) done.delete(done.keys().next().value)

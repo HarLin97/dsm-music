@@ -1,5 +1,12 @@
 # 更新日志
 
+## 0.1.1
+
+### 修复
+
+- 歌词加载改为并发回退，避免 NAS 歌词插件慢时一直等待：NAS 内嵌歌词最多等待 600ms，LRCLIB 提前在后台请求；内嵌歌词为空时 NAS `searchlyrics` 与 LRCLIB 同时查询，谁先返回非空歌词就用谁。
+- 缩短 NAS 与 LRCLIB 的歌词请求超时，无歌词时的最坏等待从约 60 秒降到约 7 秒。
+
 ## 0.1.0
 
 > 本仓库基于 [Raduap/FN-Music-Apple](https://github.com/Raduap/FN-Music-Apple) 修改，版本号从 0.1.0 重新开始。

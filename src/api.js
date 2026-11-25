@@ -338,25 +338,33 @@ export const api = {
   artists: async () => deriveArtists(await allSongs()).sort((a, b) => coll.compare(a.name, b.name)),
   genres: async () => deriveGenres(await allSongs()).sort((a, b) => coll.compare(a.name, b.name)),
 
-  // NAS 歌词：先取 getlyrics，空则用 NAS 上的歌词插件 searchlyrics。
-  // LRCLIB 兜底在 src/lyrics.js 里通过主进程 IPC 完成。
-  lyrics: async (song) => {
+  // NAS 歌词：getlyrics 读内嵌/已保存歌词；searchlyrics 走 NAS 歌词插件。
+  // 两者分开暴露，src/lyrics.js 才能并发请求并给慢接口设置更短的上限。
+  lyricsEmbedded: async (song) => {
     const id = str(song?.id)
     if (!id) return ''
+    const d = await call('SYNO.AudioStation.Lyrics', 'getlyrics', {
+      version: 1,
+      query: { id },
+      timeout: 4000,
+    })
+    return str(d.lyrics)
+  },
+  lyricsSearch: async (song) => {
+    const d = await call('SYNO.AudioStation.LyricsSearch', 'searchlyrics', {
+      version: 1,
+      query: { title: str(song?.title), artist: str(song?.artist), limit: 1, additional: 'full_lyrics' },
+      timeout: 5000,
+    })
+    return str(d.lyrics?.[0]?.additional?.full_lyrics)
+  },
+  // 兼容旧调用：按“内嵌 → 插件搜索”顺序取 NAS 歌词。
+  lyrics: async (song) => {
     try {
-      const d = await call('SYNO.AudioStation.Lyrics', 'getlyrics', { version: 1, query: { id } })
-      const text = str(d.lyrics)
+      const text = await api.lyricsEmbedded(song)
       if (text.trim()) return text
     } catch {}
-    try {
-      const d = await call('SYNO.AudioStation.LyricsSearch', 'searchlyrics', {
-        version: 1,
-        query: { title: str(song.title), artist: str(song.artist), limit: 1, additional: 'full_lyrics' },
-      })
-      const text = str(d.lyrics?.[0]?.additional?.full_lyrics)
-      if (text.trim()) return text
-    } catch {}
-    return ''
+    try { return await api.lyricsSearch(song) } catch { return '' }
   },
 
   playlists: async () => cached('playlists', 30_000, async () =>

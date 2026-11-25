@@ -32,7 +32,7 @@ function pickLrclibResult(list, song) {
 
 async function fetchLrclib(fetchImpl, song = {}) {
   const headers = { 'User-Agent': UA, Accept: 'application/json' }
-  const signal = AbortSignal.timeout(10000)
+  const signal = AbortSignal.timeout(6000)
   const res = await fetchImpl(lrclibSearchUrl(song), { headers, signal })
   if (!res.ok) return { lrc: '' }
   const list = await res.json()
@@ -41,7 +41,7 @@ async function fetchLrclib(fetchImpl, song = {}) {
   let lrc = best.syncedLyrics || ''
   if (!lrc && best.id) {
     try {
-      const fullRes = await fetchImpl(`${LRCLIB}/api/get/${encodeURIComponent(best.id)}`, { headers, signal: AbortSignal.timeout(10000) })
+      const fullRes = await fetchImpl(`${LRCLIB}/api/get/${encodeURIComponent(best.id)}`, { headers, signal: AbortSignal.timeout(4000) })
       if (fullRes.ok) {
         const full = await fullRes.json()
         lrc = full.syncedLyrics || full.plainLyrics || ''
