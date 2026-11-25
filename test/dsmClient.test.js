@@ -36,9 +36,18 @@ describe('createDsmClient', () => {
     await expect(client.login('http://nas', { account: 'demo', password: 'demo' })).resolves.toEqual({ ok: false, code: 502 })
   })
 
-  it('queryInfo 返回 API 描述', async () => {
-    const client = createDsmClient({ fetchImpl: async () => response({ success: true, data: { 'SYNO.AudioStation.Song': { path: 'entry.cgi' } } }) })
+  it('queryInfo 返回 API 描述，并使用 query=all', async () => {
+    let seen
+    const client = createDsmClient({ fetchImpl: async (url) => { seen = url; return response({ success: true, data: { 'SYNO.AudioStation.Song': { path: 'entry.cgi' } } }) } })
     await expect(client.queryInfo('http://nas')).resolves.toEqual({ 'SYNO.AudioStation.Song': { path: 'entry.cgi' } })
+    expect(seen).toContain('query=all')
+  })
+
+  it('call 使用 API 信息里的 path', async () => {
+    let seen
+    const client = createDsmClient({ fetchImpl: async (url) => { seen = url; return response({ success: true, data: {} }) } })
+    await client.call('http://nas', { api: 'SYNO.AudioStation.Song', method: 'list', path: 'AudioStation/song.cgi', sid: 's1' })
+    expect(seen).toContain('/webapi/AudioStation/song.cgi')
   })
 
   it('queryInfo 在 success 非 true 时返回空对象', async () => {

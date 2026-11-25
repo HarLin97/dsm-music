@@ -26,7 +26,7 @@ protocol.registerSchemesAsPrivileged([
 
 // ---------- 会话状态 ----------
 // 群晖登录后拿到 sid + synotoken；did 是“记住此设备”的设备令牌。
-const state = { base: '', account: '', password: '', sid: '', synotoken: '', did: '' }
+const state = { base: '', account: '', password: '', sid: '', synotoken: '', did: '', apiPaths: {} }
 let dsm = null // app.whenReady 后创建（依赖 net.fetch）
 
 const storeFile = () => path.join(app.getPath('userData'), 'session.bin')
@@ -47,6 +47,7 @@ function saveSession() {
       sid: state.sid,
       synotoken: state.synotoken,
       did: state.did,
+      apiPaths: state.apiPaths,
     })
     const buf = safeStorage.isEncryptionAvailable()
       ? Buffer.concat([Buffer.from('E1'), safeStorage.encryptString(payload)])
@@ -68,8 +69,20 @@ function loadSession() {
 }
 
 async function clearSession() {
-  state.base = ''; state.account = ''; state.password = ''; state.sid = ''; state.synotoken = ''; state.did = ''
+  state.base = ''; state.account = ''; state.password = ''; state.sid = ''; state.synotoken = ''; state.did = ''; state.apiPaths = {}
   try { fs.unlinkSync(storeFile()) } catch {}
+}
+
+// API 路径由 SYNO.API.Info 决定：不同 DSM/Audio Station 版本可能把
+// AudioStation.* 放在 entry.cgi 或 AudioStation/*.cgi，不能写死。
+async function refreshApiPaths() {
+  const info = await dsm.queryInfo(state.base)
+  const next = {}
+  for (const [name, meta] of Object.entries(info || {})) {
+    if (name.startsWith('SYNO.AudioStation.') && meta && meta.path) next[name] = meta.path
+  }
+  if (Object.keys(next).length) state.apiPaths = next
+  return next
 }
 
 function readPrefs() {
@@ -190,6 +203,7 @@ function relogin() {
       state.sid = r.sid
       state.synotoken = r.synotoken
       if (r.did) state.did = r.did
+      try { await refreshApiPaths() } catch {}
       saveSession()
       return true
     })().finally(() => { reloginInFlight = null })
@@ -268,9 +282,11 @@ function registerProxy() {
   protocol.handle('dsm', async (request) => {
     if (!state.base) return new Response('not configured', { status: 503 })
     const u = new URL(request.url)
-    const target = withSession(state.base + u.pathname + u.search, state.sid)
     const api = u.searchParams.get('api') || ''
     const method = u.searchParams.get('method') || ''
+    const apiPath = state.apiPaths[api]
+    const targetPath = apiPath ? `/webapi/${apiPath}` : u.pathname
+    const target = withSession(state.base + targetPath + u.search, state.sid)
 
     // 代理只服务于 Audio Station 的只读接口：会话凭据随请求转发，
     // 不能让渲染层借它访问 DSM 其它 API 或发写请求
@@ -329,12 +345,14 @@ function registerIpc() {
   ipcMain.handle('auth:restore', async () => {
     if (!loadSession()) return { ok: false }
     const ok = { ok: true, account: state.account, server: state.base }
+    try { await refreshApiPaths() } catch {}
     let probe
     try {
       probe = await dsm.call(state.base, {
         api: 'SYNO.AudioStation.Song',
         method: 'list',
         version: 3,
+        path: state.apiPaths['SYNO.AudioStation.Song'] || 'entry.cgi',
         params: { offset: 0, limit: 1, library: 'shared' },
         sid: state.sid,
         synotoken: state.synotoken,
@@ -375,6 +393,7 @@ function registerIpc() {
       const r = await dsm.login(base, { account, password, otp, rememberDevice })
       if (!r.ok) return { ok: false, needOtp: [403, 406].includes(r.code), error: authErrorText(r.code), code: r.code }
       Object.assign(state, { base, account, password, sid: r.sid, synotoken: r.synotoken, did: r.did || '' })
+      try { await refreshApiPaths() } catch {}
       saveSession()
       return { ok: true, account: state.account, server: state.base }
     } catch (e) {

@@ -53,15 +53,15 @@ function createDsmClient({ fetchImpl, timeout = 20000 } = {}) {
     },
 
     async queryInfo(base) {
-      const url = apiUrl(base, 'SYNO.API.Info', 'query', { query: 'SYNO.AudioStation.*' }, 1, 'query.cgi')
+      const url = apiUrl(base, 'SYNO.API.Info', 'query', { query: 'all' }, 1, 'query.cgi')
       const { data } = await json(url)
       // 只有“响应体可读但不可用”才降级为空描述；网络/读取错误继续向上抛
       if (!data || data.success !== true) return {}
       return data.data || {}
     },
 
-    async call(base, { api, method, version = 1, params = {}, sid, synotoken }) {
-      const url = withSession(apiUrl(base, api, method, params, version), sid)
+    async call(base, { api, method, version = 1, params = {}, path = 'entry.cgi', sid, synotoken }) {
+      const url = withSession(apiUrl(base, api, method, params, version, path), sid)
       const { data, status } = await json(url, { headers: sessionHeaders(sid, synotoken) })
       if (!data) return { success: false, error: { code: status } }
       return data
