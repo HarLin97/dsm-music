@@ -114,7 +114,7 @@ describe('播放列表写操作', () => {
     globalThis.fetch = async (url) => {
       const u = new URL(url)
       calls.push(u)
-      if (u.searchParams.get('method') === 'list') return { status: 200, json: async () => ({ success: true, data: { total: 2, songs: [{ id: 'm1', title: 'a' }, { id: 'm2', title: 'b' }] } }) }
+      if (u.searchParams.get('method') === 'getinfo') return { status: 200, json: async () => ({ success: true, data: { playlists: [{ additional: { songs: [{ id: 'm1', title: 'a' }, { id: 'm2', title: 'b' }] } }] } }) }
       return { status: 200, json: async () => ({ success: true, data: {} }) }
     }
     await api.removeFromPlaylist('p1', ['m1'])

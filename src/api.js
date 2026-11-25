@@ -100,19 +100,28 @@ export const mapGenre = (j) => {
 }
 
 // ---------- 请求 ----------
-async function raw(api, method, { version = 1, query, timeout = REQUEST_TIMEOUT } = {}) {
+async function raw(api, method, { version = 1, query, httpMethod = 'GET', timeout = REQUEST_TIMEOUT } = {}) {
   const url = new URL(BASE + '/webapi/entry.cgi')
   url.searchParams.set('api', api)
   url.searchParams.set('version', String(version))
   url.searchParams.set('method', method)
-  for (const [k, v] of Object.entries(query || {})) {
+  const params = query || {}
+  for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null && (v !== '' || k === 'songs')) url.searchParams.set(k, String(v))
   }
+  const body = httpMethod === 'POST'
+    ? new URLSearchParams(Object.entries(params).filter(([, v]) => v !== undefined && v !== null).map(([k, v]) => [k, String(v)])).toString()
+    : undefined
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeout)
   let json
   try {
-    const res = await fetch(url, { signal: controller.signal })
+    const res = await fetch(url, {
+      method: httpMethod,
+      headers: body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : undefined,
+      body,
+      signal: controller.signal,
+    })
     try { json = await res.json() } catch { throw new ApiError(`服务器响应异常（HTTP ${res.status}）`, res.status) }
   } catch (e) {
     if (e.name === 'AbortError') throw new ApiError('请求超时，请检查网络', -1)
@@ -329,27 +338,35 @@ export const api = {
 
   playlists: async () => cached('playlists', 30_000, async () =>
     listOf(await call('SYNO.AudioStation.Playlist', 'list', { version: 3, query: { offset: 0, limit: 200 } }), 'playlists', mapPlaylist)),
-  playlistSongs: async (id, size = 500) => listOf(await call('SYNO.AudioStation.Song', 'list', { version: 3, query: { playlist: id, library: 'shared', additional: ADDITIONAL, offset: 0, limit: size } }), 'songs', mapSong),
+  playlistSongs: async (id, size = 500) => {
+    const d = await call('SYNO.AudioStation.Playlist', 'getinfo', {
+      version: 3,
+      query: { id, additional: 'songs_song_tag,songs_song_audio,songs_song_rating' },
+    })
+    const pl = d.playlists?.[0]
+    return (pl?.additional?.songs || []).slice(0, size).map(mapSong)
+  },
   playlistCover: (id) => cached('plcover:' + id, 120_000, async () =>
     (await api.playlistSongs(id, 6)).find((x) => x.coverId)?.coverId || ''),
 
   createPlaylist: async (name) => {
-    const d = await call('SYNO.AudioStation.Playlist', 'create', { version: 3, query: { name, library: 'shared' } })
+    const d = await call('SYNO.AudioStation.Playlist', 'create', { version: 3, httpMethod: 'POST', query: { name, library: 'shared' } })
     invalidate('playlists')
     return str(d.id)
   },
   renamePlaylist: async (id, name) => {
-    await call('SYNO.AudioStation.Playlist', 'rename', { version: 3, query: { id, new_name: name } })
+    await call('SYNO.AudioStation.Playlist', 'rename', { version: 3, httpMethod: 'POST', query: { id, new_name: name } })
     invalidate('playlists')
   },
   deletePlaylist: async (id) => {
-    await call('SYNO.AudioStation.Playlist', 'delete', { version: 3, query: { id } })
+    await call('SYNO.AudioStation.Playlist', 'delete', { version: 3, httpMethod: 'POST', query: { id } })
     invalidate('playlists')
     invalidate('plcover:' + id)
   },
   addToPlaylist: async (id, songIds) => {
     await call('SYNO.AudioStation.Playlist', 'updatesongs', {
       version: 3,
+      httpMethod: 'POST',
       query: { id, offset: -1, limit: 0, songs: songIds.join(',') },
     })
     invalidate('playlists')
@@ -361,6 +378,7 @@ export const api = {
     const keep = songs.filter((s) => !drop.has(s.id)).map((s) => s.id)
     await call('SYNO.AudioStation.Playlist', 'updatesongs', {
       version: 3,
+      httpMethod: 'POST',
       query: { id, offset: 0, limit: songs.length, songs: keep.join(',') },
     })
     invalidate('playlists')

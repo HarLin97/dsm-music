@@ -122,7 +122,9 @@ export function ArtistDetail() {
 }
 
 export function PlaylistDetail() {
-  const { id } = useParams()
+  const { id: rawId } = useParams()
+  let id = rawId
+  try { id = decodeURIComponent(rawId) } catch {}
   const navigate = useNavigate()
   const location = useLocation()
   const playlists = useUI((s) => s.playlists)

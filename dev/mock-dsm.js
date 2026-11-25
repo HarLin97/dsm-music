@@ -338,7 +338,9 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = fa
       }
       if (method === 'getinfo') {
         const p = data.playlists.find((x) => x.id === q.get('id'))
-        return json(res, p ? ok({ playlist: playlistJson(p) }) : fail(404))
+        if (!p) return json(res, fail(412))
+        const songs = p.song_ids.map((id) => data.tracks.find((t) => t.id === id)).filter(Boolean).map(songJson)
+        return json(res, ok({ playlists: [{ ...playlistJson(p), additional: { songs, songs_total: songs.length } }] }))
       }
       return json(res, page(q, data.playlists, 'playlists', playlistJson))
     }

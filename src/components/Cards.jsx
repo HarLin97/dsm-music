@@ -110,7 +110,7 @@ export function PlaylistCard({ playlist, index = 0 }) {
     if (!playlist.coverId) api.playlistCover(playlist.id).then((c) => !dead && setCoverId(c)).catch(() => {})
     return () => { dead = true }
   }, [playlist.id, playlist.coverId])
-  const open = () => navigate(`/playlist/${playlist.id}`)
+  const open = () => navigate(`/playlist/${encodeURIComponent(playlist.id)}`)
   return (
     <div className="card" style={{ '--i': index }} role="link" tabIndex={0} aria-label={`${playlist.name}，${playlist.trackCount} 首歌曲`} onClick={open} onKeyDown={cardKeys(open)}>
       <div className="card-art">

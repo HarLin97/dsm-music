@@ -145,7 +145,7 @@ export default function Sidebar({ rail }) {
           playlists.map((pl) => (
             <Item
               key={pl.id}
-              to={`/playlist/${pl.id}`}
+              to={`/playlist/${encodeURIComponent(pl.id)}`}
               icon={Icon.ListIcon}
               onContextMenu={(e) => playlistMenu(e, pl)}
               onDropSongs={(songs) => ui().addToPlaylist(pl, songs)}
@@ -233,7 +233,7 @@ export function deletePlaylist(pl, navigate, location) {
     onConfirm: async () => {
       await api.deletePlaylist(pl.id)
       await ui.loadPlaylists()
-      if (location.pathname === `/playlist/${pl.id}`) navigate('/playlists')
+      if (location.pathname === `/playlist/${encodeURIComponent(pl.id)}`) navigate('/playlists')
       ui.showToast('已删除播放列表')
     },
   })
