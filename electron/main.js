@@ -347,6 +347,28 @@ const tagErrorText = (code) => {
   return TAG_ERRORS[key] || (key ? `修改标签失败（${key}）` : '修改标签失败')
 }
 const validTagPath = (p) => typeof p === 'string' && p.startsWith('/') && !p.split('/').includes('..')
+const TAG_BATCH_MAX = 100
+// TagLib 的 apply 接口要求提交完整字段，所以批量编辑时渲染层会把未修改的字段
+// 用每首歌读取到的原值补齐，再走这里统一编码。
+function tagItem(path, tags = {}) {
+  const text = (v) => (v === undefined || v === null ? '' : String(v))
+  const int = (v) => { const n = Number.parseInt(v, 10); return Number.isFinite(n) && n > 0 ? n : 0 }
+  const item = {
+    audioInfos: [{ path }],
+    title: text(tags.title),
+    artist: text(tags.artist),
+    album: text(tags.album),
+    album_artist: text(tags.albumArtist),
+    composer: text(tags.composer),
+    genre: text(tags.genre),
+    year: int(tags.year),
+    track: int(tags.track),
+    disc: int(tags.disc),
+  }
+  // 批量编辑没有读取每首歌的内嵌歌词；省略该字段让 TagLib 保留原歌词
+  if (tags.lyrics !== undefined) item.lyrics = text(tags.lyrics)
+  return item
+}
 async function tagEditorRequest(fields) {
   if (!state.base) throw new Error('尚未登录')
   const res = await net.fetch(state.base + TAG_EDITOR_PATH, {
@@ -524,48 +546,55 @@ function registerIpc() {
   })
 
   // 编辑歌曲标签：写回 NAS 上的音乐文件（TagLib），需要账号具备 tag_edit 权限。
+  // 一次可以带多首歌，Audio Station 的 tag_editor.cgi 原生支持批量。
   ipcMain.handle('tags:load', async (_e, payload) => {
-    const path = payload?.path
-    if (!validTagPath(path)) return { ok: false, error: '歌曲路径无效' }
+    const paths = Array.isArray(payload?.paths) ? [...new Set(payload.paths)] : []
+    if (!paths.length || !paths.every(validTagPath)) return { ok: false, error: '歌曲路径无效' }
+    if (paths.length > TAG_BATCH_MAX) return { ok: false, error: `一次最多编辑 ${TAG_BATCH_MAX} 首歌曲` }
     try {
-      const r = await tagEditorRequest({ action: 'load', audioInfos: JSON.stringify([{ path }]) })
+      const r = await tagEditorRequest({ action: 'load', audioInfos: JSON.stringify(paths.map((path) => ({ path }))) })
       if (r?.error) return { ok: false, error: tagErrorText(r.error) }
       if (!r?.success) return { ok: false, error: '读取标签失败' }
-      const file = r.files?.[0]
-      if (!file || r.read_fail_count) return { ok: false, error: '无法读取这首歌的标签' }
-      return { ok: true, tag: { ...file, lyrics: r.lyrics || '' } }
+      const files = r.files || []
+      const missing = paths.length - files.length
+      if (missing > 0 || r.read_fail_count) {
+        return { ok: false, error: `有 ${Math.max(missing, r.read_fail_count || 0)} 首歌曲无法读取标签` }
+      }
+      const byPath = new Map(files.map((f) => [f.path, f]))
+      return {
+        ok: true,
+        tags: paths.map((path, i) => ({
+          ...(byPath.get(path) || files[i] || {}),
+          path,
+          lyrics: paths.length === 1 ? (r.lyrics || '') : '',
+        })),
+      }
     } catch (e) {
       return { ok: false, error: friendlyError(e) }
     }
   })
 
   ipcMain.handle('tags:apply', async (_e, payload) => {
-    const path = payload?.path
-    const tags = payload?.tags || {}
-    if (!validTagPath(path)) return { ok: false, error: '歌曲路径无效' }
-    const text = (v) => (v === undefined || v === null ? '' : String(v))
-    const int = (v) => { const n = Number.parseInt(v, 10); return Number.isFinite(n) && n > 0 ? n : 0 }
-    const item = {
-      audioInfos: [{ path }],
-      title: text(tags.title),
-      artist: text(tags.artist),
-      album: text(tags.album),
-      album_artist: text(tags.albumArtist),
-      composer: text(tags.composer),
-      genre: text(tags.genre),
-      year: int(tags.year),
-      track: int(tags.track),
-      disc: int(tags.disc),
-      lyrics: text(tags.lyrics),
-    }
+    const updates = Array.isArray(payload?.updates) ? payload.updates : payload?.path ? [{ path: payload.path, tags: payload.tags }] : []
+    if (!updates.length || !updates.every((u) => validTagPath(u?.path))) return { ok: false, error: '歌曲路径无效' }
+    if (updates.length > TAG_BATCH_MAX) return { ok: false, error: `一次最多编辑 ${TAG_BATCH_MAX} 首歌曲` }
+    const items = updates.map((u) => tagItem(u.path, u.tags || {}))
     try {
-      const r = await tagEditorRequest({ action: 'apply', data: JSON.stringify([item]) })
+      const r = await tagEditorRequest({ action: 'apply', data: JSON.stringify(items) })
       if (r?.error) return { ok: false, error: tagErrorText(r.error) }
       if (!r?.success) return { ok: false, error: '保存标签失败' }
-      const failed = r.write_fail_files || []
-      if (failed.length) return { ok: false, error: `文件写入失败（${failed.length} 个）` }
-      const file = r.files?.[0]
-      return { ok: true, tag: { ...(file || item), lyrics: item.lyrics } }
+      const rawFailed = r.write_fail_files || []
+      const failed = rawFailed.map((x) => (typeof x === 'string' ? x : x?.path)).filter(Boolean)
+      if (rawFailed.length && !failed.length) return { ok: false, error: `文件写入失败（${rawFailed.length} 个）` }
+      const byPath = new Map((r.files || []).map((f) => [f.path, f]))
+      const tags = items
+        .map((item) => {
+          const path = item.audioInfos[0].path
+          return { ...(byPath.get(path) || item), path, lyrics: item.lyrics }
+        })
+        .filter((t) => !failed.includes(t.path))
+      if (!tags.length) return { ok: false, error: '文件写入失败', failed }
+      return { ok: true, tags, failed }
     } catch (e) {
       return { ok: false, error: friendlyError(e) }
     }

@@ -67,7 +67,7 @@ export const useUI = create((set, get) => ({
   toggleTranslation: () => set((s) => { LS.set('translation', !s.translation); return { translation: !s.translation } }),
   openLyricsSettings: () => set({ lyricsSettingsOpen: true }),
   closeLyricsSettings: () => set({ lyricsSettingsOpen: false }),
-  openTagEditor: (song) => set({ tagEditor: song }),
+  openTagEditor: (songs) => set({ tagEditor: Array.isArray(songs) ? songs : songs ? [songs] : null }),
   closeTagEditor: () => set({ tagEditor: null }),
   async loadLyricsPrefs() {
     const r = await window.dsm.lyricsGet?.().catch(() => null)

@@ -170,6 +170,24 @@ test('播放列表：新建、加歌、移除、重命名、删除', async () =>
   await renamed.waitFor({ state: 'detached' })
 })
 
+test('播放列表：拖拽调整歌曲顺序', async () => {
+  const nav = win.getByRole('navigation', { name: '主导航' })
+  await nav.getByRole('link', { name: '通勤路上', exact: true }).click()
+  await win.getByRole('heading', { name: '通勤路上' }).waitFor()
+  const rows = win.locator('.songlist .song-row:not(.song-head)')
+  await rows.nth(2).waitFor()
+  await rows.nth(2).waitFor()
+  const titleAt = (i) => rows.nth(i).locator('.t1').innerText()
+  const [first, second, third] = [await titleAt(0), await titleAt(1), await titleAt(2)]
+
+  await rows.nth(0).dragTo(rows.nth(2), { targetPosition: { x: 80, y: 2 } })
+  await until(async () => (await titleAt(0)) === second && (await titleAt(1)) === first, '拖到第三首之前后顺序应为 2、1、3')
+
+  // 还原顺序，避免影响后续测试
+  await rows.nth(0).dragTo(rows.nth(2), { targetPosition: { x: 80, y: 2 } })
+  await until(async () => (await titleAt(0)) === first && (await titleAt(1)) === second && (await titleAt(2)) === third, '还原后顺序应为 1、2、3')
+})
+
 test('编辑歌曲信息：读取标签，确认后写回 NAS 文件', async () => {
   await win.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '歌曲', exact: true }).click()
   await win.getByRole('heading', { name: '歌曲' }).waitFor()
@@ -192,6 +210,39 @@ test('编辑歌曲信息：读取标签，确认后写回 NAS 文件', async () 
   await win.getByText('歌曲信息已保存到 NAS').waitFor()
   await editor.waitFor({ state: 'detached' })
   await win.locator('.songlist .t1').getByText(next, { exact: true }).waitFor()
+})
+
+test('批量编辑歌曲信息：只写入勾选的字段', async () => {
+  await win.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '歌曲', exact: true }).click()
+  await win.getByRole('heading', { name: '歌曲' }).waitFor()
+  const rows = win.locator('.songlist .song-row:not(.song-head)')
+  await rows.nth(3).waitFor()
+  const selectTwo = async () => {
+    await rows.nth(2).click()
+    await rows.nth(3).click({ modifiers: ['Control'] })
+    await rows.nth(3).click({ button: 'right' })
+    await win.getByRole('menuitem', { name: '批量编辑歌曲信息…' }).click()
+    return win.getByRole('dialog', { name: '批量编辑歌曲信息' })
+  }
+
+  const editor = await selectTwo()
+  const albumInput = editor.locator('input[data-field="album"]')
+  await albumInput.waitFor()
+  assert.equal(await albumInput.isDisabled(), true, '批量编辑默认不修改任何字段')
+  await editor.getByRole('checkbox', { name: '修改专辑', exact: true }).check()
+  assert.equal(await albumInput.isDisabled(), false)
+  const album = 'E2E 批量专辑'
+  await albumInput.fill(album)
+  await editor.getByRole('button', { name: '保存 2 首', exact: true }).click()
+  await win.getByRole('dialog', { name: '保存到这些音乐文件？' }).getByRole('button', { name: '保存', exact: true }).click()
+  await win.getByText('已保存 2 首歌曲的信息').waitFor()
+  await editor.waitFor({ state: 'detached' })
+
+  const editor2 = await selectTwo()
+  await editor2.getByRole('checkbox', { name: '修改专辑', exact: true }).check()
+  assert.equal(await editor2.locator('input[data-field="album"]').inputValue(), album, '重新读取应看到写入后的专辑')
+  await win.keyboard.press('Escape')
+  await editor2.waitFor({ state: 'detached' })
 })
 
 test('会话过期后使用设备令牌静默续期', async () => {

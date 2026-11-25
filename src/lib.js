@@ -120,3 +120,17 @@ export function shuffled(arr) {
 }
 
 export const pickRandom = (arr, count) => shuffled(arr).slice(0, count)
+
+// 播放列表拖拽排序：把 movingIds 中的歌曲整体移动到 targetId 之前/之后。
+// 目标本身在被移动的集合里时返回原数组，避免“拖到已选中的行”把歌曲甩到末尾。
+export function reorderSongs(songs, movingIds, targetId, after = false) {
+  const ids = new Set(movingIds)
+  if (ids.has(targetId)) return songs
+  const moving = songs.filter((s) => ids.has(s.id))
+  if (!moving.length) return songs
+  const rest = songs.filter((s) => !ids.has(s.id))
+  let at = rest.findIndex((s) => s.id === targetId)
+  if (at < 0) return songs
+  if (after) at += 1
+  return [...rest.slice(0, at), ...moving, ...rest.slice(at)]
+}

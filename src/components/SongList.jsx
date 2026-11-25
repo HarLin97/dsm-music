@@ -2,7 +2,7 @@ import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'r
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Link } from 'react-router-dom'
 import { usePlayer, useUI } from '../store'
-import { fmtTime } from '../lib'
+import { fmtTime, reorderSongs } from '../lib'
 import { Cover, SONG_DRAG_TYPE, songDrag, useScrollEl, useSongMenu } from './common'
 import * as Icon from '../icons'
 
@@ -16,14 +16,18 @@ const HEAD = 34
  * - variant: 'default' 带封面/艺人/专辑列；'album' 显示曲目号
  * - 列随容器宽度收起（容器查询，不依赖窗口宽度，因此与侧边面板是否展开无关）
  */
-export default function SongList({ songs, variant = 'default', extraMenu, sortable = false, albumArtist }) {
+export default function SongList({ songs, variant = 'default', extraMenu, sortable = false, albumArtist, onReorder }) {
   const scrollRef = useScrollEl()
   const wrapRef = useRef(null)
   const [margin, setMargin] = useState(0)
   const [sel, setSel] = useState(() => new Set())
   const [sort, setSort] = useState(null) // { key, dir }
+  const [drop, setDrop] = useState(null) // 拖拽排序的插入位置 { index, after }
   const anchor = useRef(0)
   const cursor = useRef(-1)
+  const listId = useRef('')
+  if (!listId.current) listId.current = 'songs_' + Math.random().toString(36).slice(2)
+  const canReorder = !!onReorder && !sort
   const play = usePlayer((s) => s.play)
   const currentId = usePlayer((s) => s.queue[s.index]?.id)
   const playing = usePlayer((s) => s.playing)
@@ -39,6 +43,11 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
   viewRef.current = view
   const selRef = useRef(sel)
   selRef.current = sel
+  // 拖拽排序回调保持引用稳定，避免拖动时所有行跟着重新渲染
+  const listRef = useRef(songs)
+  listRef.current = songs
+  const reorderRef = useRef({ onReorder, canReorder })
+  reorderRef.current = { onReorder, canReorder }
 
   useLayoutEffect(() => {
     const el = wrapRef.current, sc = scrollRef.current
@@ -93,7 +102,8 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
     if (selRef.current.has(i)) list = picked()
     else { list = [viewRef.current[i]]; setSel(new Set([i])); anchor.current = i }
     songDrag.songs = list
-    e.dataTransfer.effectAllowed = 'copy'
+    songDrag.reorder = reorderRef.current.canReorder ? { listId: listId.current, ids: list.map((s) => s.id) } : null
+    e.dataTransfer.effectAllowed = reorderRef.current.canReorder ? 'copyMove' : 'copy'
     e.dataTransfer.setData(SONG_DRAG_TYPE, String(list.length))
     e.dataTransfer.setData('text/plain', list.map((s) => s.title).join('\n'))
     const g = document.createElement('div')
@@ -103,6 +113,35 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
     e.dataTransfer.setDragImage(g, 12, 14)
     setTimeout(() => g.remove(), 0)
   }, [picked])
+
+  const onRowDragOver = useCallback((e, i) => {
+    if (!reorderRef.current.canReorder || songDrag.reorder?.listId !== listId.current) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'move'
+    const r = e.currentTarget.getBoundingClientRect()
+    const after = e.clientY > r.top + r.height / 2
+    setDrop((d) => (d && d.index === i && d.after === after ? d : { index: i, after }))
+  }, [])
+
+  const onRowDrop = useCallback((e, i) => {
+    const src = songDrag.reorder
+    if (!reorderRef.current.canReorder || !src || src.listId !== listId.current) return
+    e.preventDefault()
+    const target = viewRef.current[i]
+    const r = e.currentTarget.getBoundingClientRect()
+    const after = e.clientY > r.top + r.height / 2
+    songDrag.reorder = null
+    setDrop(null)
+    setSel(new Set())
+    if (!target) return
+    const next = reorderSongs(listRef.current, src.ids, target.id, after)
+    if (next !== listRef.current) reorderRef.current.onReorder?.(next)
+  }, [])
+
+  const onRowDragEnd = useCallback(() => {
+    songDrag.reorder = null
+    setDrop(null)
+  }, [])
 
   const onKeyDown = (e) => {
     const n = view.length
@@ -180,10 +219,14 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
               isCurrent={song.id === currentId}
               playing={playing}
               selected={sel.has(v.index)}
+              drop={drop?.index === v.index ? drop.after : null}
               onSelect={onSelect}
               onPlay={onPlay}
               onMenu={onMenu}
               onDragStart={onDragStart}
+              onDragOver={onRowDragOver}
+              onDrop={onRowDrop}
+              onDragEnd={onRowDragEnd}
             />
           )
         })}
@@ -192,7 +235,7 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
   )
 }
 
-const Row = memo(function Row({ song, index, top, variant, albumArtist, isCurrent, playing, selected, onSelect, onPlay, onMenu, onDragStart }) {
+const Row = memo(function Row({ song, index, top, variant, albumArtist, isCurrent, playing, selected, drop, onSelect, onPlay, onMenu, onDragStart, onDragOver, onDrop, onDragEnd }) {
   const toggle = usePlayer((s) => s.toggle)
   const showArtist = variant === 'album' && albumArtist && song.artist !== albumArtist
 
@@ -216,12 +259,15 @@ const Row = memo(function Row({ song, index, top, variant, albumArtist, isCurren
       aria-selected={selected}
       data-i={index}
       draggable
-      className={`song-row ${index % 2 ? 'odd' : ''} ${isCurrent ? 'current' : ''} ${selected ? 'selected' : ''} ${index < 18 ? 'enter' : ''}`}
+      className={`song-row ${index % 2 ? 'odd' : ''} ${isCurrent ? 'current' : ''} ${selected ? 'selected' : ''} ${drop === true ? 'drop-after' : drop === false ? 'drop-before' : ''} ${index < 18 ? 'enter' : ''}`}
       style={{ transform: `translateY(${top}px)`, '--i': index }}
       onClick={(e) => onSelect(index, e)}
       onDoubleClick={() => onPlay(index)}
       onContextMenu={(e) => onMenu(e, index)}
       onDragStart={(e) => onDragStart(e, index)}
+      onDragOver={(e) => onDragOver(e, index)}
+      onDrop={(e) => onDrop(e, index)}
+      onDragEnd={onDragEnd}
     >
       {variant === 'album' ? (
         <div className="c-num" role="gridcell">

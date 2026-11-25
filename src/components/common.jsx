@@ -8,7 +8,7 @@ export const ScrollCtx = createContext({ current: null })
 export const useScrollEl = () => useContext(ScrollCtx)
 
 // 拖拽歌曲到侧边栏播放列表时的载荷（dataTransfer 只能在 drop 时读取，这里用模块变量传递对象）
-export const songDrag = { songs: [] }
+export const songDrag = { songs: [], reorder: null }
 export const SONG_DRAG_TYPE = 'application/x-fnmusic-songs'
 
 // ---------- 封面（加载、排队与缓存见 src/covers.js） ----------
@@ -386,6 +386,7 @@ export function useSongMenu() {
     const p = usePlayer.getState()
     const one = songs.length === 1 ? songs[0] : null
     const many = songs.length > 1
+    const canEditTags = songs.length > 0 && songs.every((s) => s.path)
     const pls = ui.playlists
     return [
       many && { label: `已选择 ${songs.length} 首歌曲`, disabled: true },
@@ -407,7 +408,13 @@ export function useSongMenu() {
       },
       one?.albumId && { label: '前往专辑', icon: Icon.AlbumIcon, onClick: () => navigate(`/album/${one.albumId}`) },
       one?.artistId && { label: '前往艺人', icon: Icon.Mic, onClick: () => navigate(`/artist/${one.artistId}`) },
-      one?.path && { label: '编辑歌曲信息…', icon: Icon.Edit, onClick: () => ui.openTagEditor(one) },
+      one?.path && { label: '编辑歌曲信息…', icon: Icon.Edit, onClick: () => ui.openTagEditor([one]) },
+      many && canEditTags && {
+        label: songs.length > 100 ? '批量编辑歌曲信息（最多 100 首）' : '批量编辑歌曲信息…',
+        icon: Icon.Edit,
+        disabled: songs.length > 100,
+        onClick: () => ui.openTagEditor(songs),
+      },
       ...(extra.length ? ['-', ...extra] : []),
     ]
   }

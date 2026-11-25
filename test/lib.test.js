@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtTime, fmtTotal, parseLrc, pickRandom, shuffled } from '../src/lib.js'
+import { fmtTime, fmtTotal, parseLrc, pickRandom, reorderSongs, shuffled } from '../src/lib.js'
 
 describe('fmtTime', () => {
   it.each([[0, '0:00'], [5.9, '0:05'], [65, '1:05'], [3600, '60:00'], [-3, '0:00'], [NaN, '0:00'], [Infinity, '0:00']])('%s → %s', (s, out) => expect(fmtTime(s)).toBe(out))
@@ -43,5 +43,26 @@ describe('shuffled / pickRandom', () => {
     const r = pickRandom([1, 2, 3, 4, 5], 3)
     expect(r).toHaveLength(3)
     expect(new Set(r).size).toBe(3)
+  })
+})
+
+describe('reorderSongs', () => {
+  const list = ['a', 'b', 'c', 'd'].map((id) => ({ id }))
+  const ids = (songs) => songs.map((s) => s.id)
+  it('把单曲移动到目标之前/之后', () => {
+    expect(ids(reorderSongs(list, ['d'], 'a', false))).toEqual(['d', 'a', 'b', 'c'])
+    expect(ids(reorderSongs(list, ['a'], 'c', false))).toEqual(['b', 'a', 'c', 'd'])
+    expect(ids(reorderSongs(list, ['a'], 'c', true))).toEqual(['b', 'c', 'a', 'd'])
+  })
+  it('多选保持原有相对顺序', () => {
+    expect(ids(reorderSongs(list, ['d', 'b'], 'a', false))).toEqual(['b', 'd', 'a', 'c'])
+  })
+  it('目标是移动项或不存在时保持原数组', () => {
+    expect(reorderSongs(list, ['b'], 'b')).toBe(list)
+    expect(reorderSongs(list, ['x'], 'a')).toBe(list)
+    expect(reorderSongs(list, ['a'], 'x')).toBe(list)
+  })
+  it('移动到末尾', () => {
+    expect(ids(reorderSongs(list, ['a'], 'd', true))).toEqual(['b', 'c', 'd', 'a'])
   })
 })

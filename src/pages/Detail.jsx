@@ -158,6 +158,18 @@ export function PlaylistDetail() {
     }
   }
 
+  const reorder = useCallback(async (next) => {
+    const prev = songs
+    if (!prev) return
+    setSongs(next)
+    try {
+      await api.reorderPlaylist(id, next.map((s) => s.id))
+    } catch (e) {
+      setSongs(prev)
+      useUI.getState().showToast('排序失败：' + e.message)
+    }
+  }, [id, songs])
+
   const coverId = songs?.find((x) => x.coverId)?.coverId
   const covers = [...new Set((songs || []).map((s) => s.coverId).filter(Boolean))].slice(0, 4)
 
@@ -201,7 +213,7 @@ export function PlaylistDetail() {
       {error && <ErrorBox error={error} onRetry={load} />}
       {songs && !songs.length && <Empty title="这个播放列表是空的" sub="在任意歌曲上点按右键，选择“添加到播放列表”。" icon={Icon.ListIcon} />}
       {songs && songs.length > 0 && (
-        <SongList songs={songs} extraMenu={(picked) => [{ label: '从播放列表中移除', icon: Icon.Trash, danger: true, onClick: () => remove(picked) }]} />
+        <SongList songs={songs} onReorder={reorder} extraMenu={(picked) => [{ label: '从播放列表中移除', icon: Icon.Trash, danger: true, onClick: () => remove(picked) }]} />
       )}
     </div>
   )

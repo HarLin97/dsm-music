@@ -137,6 +137,20 @@ describe('播放列表写操作', () => {
     expect(up.searchParams.get('offset')).toBe('0')
     expect(up.searchParams.get('limit')).toBe('2')
   })
+
+  it('reorderPlaylist 用完整新顺序替换列表', async () => {
+    const calls = []
+    globalThis.fetch = async (url) => {
+      calls.push(new URL(url))
+      return { status: 200, json: async () => ({ success: true, data: {} }) }
+    }
+    await api.reorderPlaylist('p1', ['m3', 'm1', 'm2'])
+    const up = calls.find((u) => u.searchParams.get('method') === 'updatesongs')
+    expect(up.searchParams.get('id')).toBe('p1')
+    expect(up.searchParams.get('songs')).toBe('m3,m1,m2')
+    expect(up.searchParams.get('offset')).toBe('0')
+    expect(up.searchParams.get('limit')).toBe('3')
+  })
 })
 
 describe('资料库聚合', () => {

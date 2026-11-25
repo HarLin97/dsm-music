@@ -407,6 +407,15 @@ export const api = {
     invalidate('playlists')
     invalidate('plcover:' + id)
   },
+  reorderPlaylist: async (id, songIds) => {
+    await call('SYNO.AudioStation.Playlist', 'updatesongs', {
+      version: 3,
+      httpMethod: 'POST',
+      query: { id, offset: 0, limit: songIds.length, songs: songIds.join(',') },
+    })
+    invalidate('playlists')
+    invalidate('plcover:' + id)
+  },
 
   search: async (q) => {
     const k = String(q || '').toLowerCase().trim()
