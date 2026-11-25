@@ -205,6 +205,25 @@ describe('DSM 模拟服务器', () => {
     }
   })
 
+  it('showcase 工厂的封面走展示样式，与默认工厂不同', async () => {
+    const showcase = await startMock({ showcase: true })
+    const plain = await startMock()
+    try {
+      const coverPath = (sid) => `/webapi/entry.cgi?api=SYNO.AudioStation.Cover&version=1&method=getalbumcover&id=album_0&size=small&_sid=${sid}`
+      const showSid = (await showcase.get(AUTH)).data.sid
+      const plainSid = (await plain.get(AUTH)).data.sid
+      const showCover = await fetch(showcase.url + coverPath(showSid))
+      const plainCover = await fetch(plain.url + coverPath(plainSid))
+      expect(showCover.status).toBe(200)
+      expect(plainCover.status).toBe(200)
+      expect(showCover.headers.get('content-type')).toContain('image/')
+      expect(await showCover.text()).not.toBe(await plainCover.text())
+    } finally {
+      await showcase.mock.close()
+      await plain.mock.close()
+    }
+  })
+
   it('start 在端口被占用时 reject', async () => {
     const first = await startMock()
     const second = createMockServer()
