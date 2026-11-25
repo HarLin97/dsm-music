@@ -6,23 +6,24 @@ import * as Icon from '../icons'
 export default function Login() {
   const login = useAuth((s) => s.login)
   const [server, setServer] = useState('')
-  const [mode, setMode] = useState('nas') // nas | password
-  const [form, setForm] = useState({ username: '', password: '' })
+  const [form, setForm] = useState({ account: '', password: '', otp: '' })
+  const [remember, setRemember] = useState(true)
+  const [needOtp, setNeedOtp] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [info, setInfo] = useState(null) // { serverName, version, nasLogin } | { error }
+  const [info, setInfo] = useState(null) // { ok } | { error }
   const probeSeq = useRef(0)
   const cardRef = useRef(null)
 
   useEffect(() => {
     window.dsm.getPrefs().then((p) => {
       if (p.lastServer) setServer(p.lastServer)
-      if (p.lastMode === 'password') setMode('password')
-      if (p.lastUser) setForm((f) => ({ ...f, username: p.lastUser }))
+      if (p.lastAccount) setForm((f) => ({ ...f, account: p.lastAccount }))
+      if (typeof p.rememberDevice === 'boolean') setRemember(p.rememberDevice)
     })
   }, [])
 
-  // 输入地址后探测服务器，显示 NAS 名称
+  // 地址稳定 500ms 后探测；只采用最后一次探测结果
   useEffect(() => {
     setInfo(null)
     if (!server.trim()) return
@@ -36,13 +37,15 @@ export default function Login() {
 
   const submit = async (e) => {
     e?.preventDefault()
+    if (!server.trim() || !form.account.trim() || !form.password) return
     setBusy(true)
     setError('')
-    const r = await login({ server, mode, ...form })
-    if (r.ok) window.dsm.setPrefs({ lastServer: server, lastMode: mode, lastUser: mode === 'password' ? form.username : '' })
-    else if (!r.cancelled) {
-      setError(r.error)
-      // 登录失败：整张卡片左右抖动一下（Web Animations，不影响入场动画）
+    const r = await login({ server, account: form.account, password: form.password, otp: form.otp, rememberDevice: remember })
+    if (r.ok) {
+      window.dsm.setPrefs({ lastServer: server, lastAccount: form.account, rememberDevice: remember })
+    } else {
+      if (r.needOtp) setNeedOtp(true)
+      setError(r.error || '登录失败')
       cardRef.current?.animate(
         [{ transform: 'translateX(0)' }, { transform: 'translateX(-9px)' }, { transform: 'translateX(8px)' }, { transform: 'translateX(-5px)' }, { transform: 'translateX(3px)' }, { transform: 'translateX(0)' }],
         { duration: 480, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' }
@@ -51,7 +54,7 @@ export default function Login() {
     setBusy(false)
   }
   const set = (k) => (e) => { const v = e.target.value; setForm((f) => ({ ...f, [k]: v })) }
-  const canSubmit = server.trim() && (mode === 'nas' || form.username.trim()) && !busy
+  const canSubmit = server.trim() && form.account.trim() && form.password && !busy
 
   return (
     <div className="login">
@@ -59,45 +62,46 @@ export default function Login() {
       <div className="login-blobs"><i /><i /><i /></div>
       <form ref={cardRef} className="login-card" onSubmit={submit}>
         <div className="login-logo"><Icon.Note size={34} /></div>
-        <h1>飞牛音乐</h1>
-        <p className="login-sub">登录 fnOS 以收听你的资料库</p>
+        <h1>群晖音乐</h1>
+        <p className="login-sub">登录群晖 Audio Station 以收听你的资料库</p>
 
         <label className="field">
           <span>服务器地址</span>
-          <input className="input" placeholder="192.168.1.10:5666 或 https://nas.example.com" value={server} onChange={(e) => setServer(e.target.value)} autoFocus />
+          <input className="input" placeholder="192.168.1.10:5000 或 https://nas.example.com" value={server} onChange={(e) => setServer(e.target.value)} autoFocus />
         </label>
         <div className={`server-status ${info?.error ? 'bad' : info ? 'good' : ''}`}>
-          {info && !info.error && <><Icon.Check size={13} /> 已找到 {info.serverName || '飞牛 NAS'}{info.version && ` · 音乐 ${info.version}`}</>}
+          {info && !info.error && <><Icon.Check size={13} /> 已连接到群晖 Audio Station</>}
           {info?.error && info.error}
         </div>
 
-        {mode === 'password' && (
-          <>
-            <label className="field">
-              <span>用户名</span>
-              <input className="input" placeholder="飞牛音乐独立账号" value={form.username} onChange={set('username')} autoComplete="username" />
-            </label>
-            <label className="field">
-              <span>密码</span>
-              <input className="input" type="password" placeholder="密码" value={form.password} onChange={set('password')} autoComplete="current-password" />
-            </label>
-          </>
+        <label className="field">
+          <span>账号</span>
+          <input className="input" placeholder="群晖账号" value={form.account} onChange={set('account')} autoComplete="username" />
+        </label>
+        <label className="field">
+          <span>密码</span>
+          <input className="input" type="password" placeholder="密码" value={form.password} onChange={set('password')} autoComplete="current-password" />
+        </label>
+        {needOtp && (
+          <label className="field">
+            <span>两步验证码</span>
+            <input className="input" inputMode="numeric" maxLength={6} placeholder="6 位验证码" value={form.otp} onChange={set('otp')} autoComplete="one-time-code" />
+          </label>
         )}
+
+        <label className="check-line">
+          <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+          <span>记住此设备（下次免验证码）</span>
+        </label>
 
         {error && <div className="login-error">{error}</div>}
 
         <button className="btn btn-accent login-btn" disabled={!canSubmit}>
-          {busy ? <Spinner size={18} /> : mode === 'nas' ? '使用 NAS 账号登录' : '登录'}
-        </button>
-
-        <button type="button" className="link-btn login-switch" onClick={() => { setMode(mode === 'nas' ? 'password' : 'nas'); setError('') }}>
-          {mode === 'nas' ? '使用飞牛音乐独立账号登录' : '使用 NAS 账号登录'}
+          {busy ? <Spinner size={18} /> : '登录'}
         </button>
 
         <p className="login-hint">
-          {mode === 'nas'
-            ? <>将打开 fnOS 官方登录页，账号密码只在飞牛页面中输入。地址中的 <code>/music</code> 会自动补全。</>
-            : <>独立账号是在飞牛音乐「设置 → 用户」中单独创建的账号，fnOS 系统账号请使用 NAS 账号登录。</>}
+          群晖不提供歌词接口；本应用是第三方客户端，与群晖科技无隶属关系。建议使用 HTTPS。
         </p>
       </form>
     </div>

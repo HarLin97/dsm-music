@@ -714,3 +714,14 @@ html[data-motion='reduce'] *, html[data-motion='reduce'] *::before, html[data-mo
 .fl-toggle-btn.on { color: var(--accent); }
 .fl-toggle-btn.on svg { animation: toggle-bump 0.45s var(--spring, ease); }
 .fl-toggle-btn:hover { color: var(--accent); }
+
+.check-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 8px;
+  font-size: 13px;
+  color: var(--text2);
+  user-select: none;
+}
+.check-line input { accent-color: var(--accent); }
