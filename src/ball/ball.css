@@ -160,7 +160,7 @@ button:focus { outline: none; }
 }
 .disc.idle { background: linear-gradient(180deg, var(--brand-1, #ff5b70), var(--brand-2, #e3112f)); color: #fff; animation: none; }
 
-/* 跟随主窗口的主题色：喜欢按钮、未播放时的圆球 */
+/* 跟随主窗口的主题色：未播放时的圆球 */
 .stage[data-palette='green'] { --accent: #0f7a5a; --brand-1: #34b386; --brand-2: #0f7a5a; }
 .stage[data-palette='blue'] { --accent: #0a66d8; --brand-1: #4ea2ff; --brand-2: #0a66d8; }
 @media (prefers-color-scheme: dark) {
@@ -210,7 +210,6 @@ button:focus { outline: none; }
   text-overflow: ellipsis;
 }
 .sub > span { display: block; overflow: hidden; text-overflow: ellipsis; animation: line-in 0.45s var(--ease); }
-.sub .lyric { color: color-mix(in srgb, rgb(var(--c)) 62%, var(--text)); font-weight: 500; }
 @keyframes line-in { from { opacity: 0; transform: translateY(5px); } }
 
 .hud { display: flex !important; align-items: center; gap: 6px; color: var(--text); }
@@ -233,15 +232,11 @@ button:focus { outline: none; }
 .ctrl:active { background: var(--press); transform: scale(0.86); transition-duration: 0.1s; }
 .ctrl.main { width: 34px; height: 34px; margin: 0 2px; background: var(--primary-bg); color: var(--primary-fg); box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.3); }
 .ctrl.main:hover { background: var(--primary-bg); filter: brightness(1.12); }
-.ctrl.fav { color: var(--text2); }
-.ctrl.fav.on { color: var(--accent); }
-.ctrl.fav.on svg { animation: heart-pop 0.5s var(--spring); }
 .swap { display: grid; place-items: center; animation: swap-in 0.35s var(--spring); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes fade-in { from { opacity: 0; } }
 @keyframes swap-in { from { opacity: 0; transform: scale(0.5); } }
-@keyframes heart-pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.2); } 100% { transform: scale(1); } }
 
 /* 减少动效：保留状态变化，去掉位移、缩放与旋转 */
 .stage[data-motion='reduce'] *, .stage[data-motion='reduce'] *::before, .stage[data-motion='reduce'] *::after {

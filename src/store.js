@@ -31,7 +31,7 @@ export const useUI = create((set, get) => ({
   toast: null,
   menu: null, // { x, y, items }
   dialog: null, // { title, ... }
-  panel: null, // null | 'lyrics' | 'queue'
+  panel: null, // null | 'queue'
   fullPlayer: false,
   playlists: [],
   theme: LS.get('theme', 'system'),

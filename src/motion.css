@@ -12,8 +12,6 @@
   --ease-sheet: cubic-bezier(0.32, 0.72, 0, 1);
   /* 通用弹簧（过冲约 4%），由阻尼比 0.72 的弹簧阶跃响应采样而来 */
   --spring: linear(0, 0.020 2.9%, 0.073 5.9%, 0.147 8.8%, 0.235 11.8%, 0.329 14.7%, 0.424 17.6%, 0.517 20.6%, 0.603 23.5%, 0.682 26.5%, 0.753 29.4%, 0.815 32.4%, 0.867 35.3%, 0.911 38.2%, 0.947 41.2%, 0.975 44.1%, 0.997 47.1%, 1.013 50.0%, 1.025 52.9%, 1.032 55.9%, 1.037 58.8%, 1.038 61.8%, 1.038 64.7%, 1.037 67.6%, 1.034 70.6%, 1.031 73.5%, 1.027 76.5%, 1.024 79.4%, 1.020 82.4%, 1.016 85.3%, 1.013 88.2%, 1.010 91.2%, 1.008 94.1%, 1.006 97.1%, 1);
-  /* 活泼弹簧（过冲约 15%），仅用于红心等小元素的“弹出” */
-  --spring-bouncy: linear(0, 0.034 2.9%, 0.122 5.9%, 0.245 8.8%, 0.387 11.8%, 0.533 14.7%, 0.674 17.6%, 0.800 20.6%, 0.909 23.5%, 0.996 26.5%, 1.062 29.4%, 1.107 32.4%, 1.135 35.3%, 1.147 38.2%, 1.146 41.2%, 1.136 44.1%, 1.120 47.1%, 1.100 50.0%, 1.078 52.9%, 1.057 55.9%, 1.037 58.8%, 1.020 61.8%, 1.006 64.7%, 0.995 67.6%, 0.987 70.6%, 0.982 73.5%, 0.979 76.5%, 0.978 79.4%, 0.979 82.4%, 0.981 85.3%, 0.984 88.2%, 0.987 91.2%, 0.990 94.1%, 0.993 97.1%, 1);
 }
 
 /* ---------- 应用启动 ---------- */
@@ -68,14 +66,6 @@
 .tbtn.toggle.on svg { animation: toggle-bump 0.45s var(--spring); }
 @keyframes toggle-bump { 40% { transform: scale(1.22); } }
 
-/* 红心：点亮时弹出并带一圈扩散的光环 */
-.heart { position: relative; display: inline-grid; place-items: center; }
-.heart.pop svg { animation: heart-pop 0.6s var(--spring-bouncy); }
-.heart.pop::after { content: ''; position: absolute; inset: -2px; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; animation: heart-ring 0.55s var(--ease-out); pointer-events: none; }
-@keyframes heart-pop { 0% { transform: scale(0.5); } 100% { transform: scale(1); } }
-@keyframes heart-ring { 0% { opacity: 0.8; transform: scale(0.4); } 100% { opacity: 0; transform: scale(2.1); } }
-.fullplayer .heart.pop::after { border-color: #fff; }
-
 /* ---------- 分段控件：高亮块滑动到所选项 ---------- */
 .seg { position: relative; }
 .seg-thumb { position: absolute; top: 2px; bottom: 2px; left: 0; border-radius: 6px; background: var(--bg); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14), 0 0 0 0.5px rgba(0, 0, 0, 0.04); z-index: 0; pointer-events: none; }
@@ -102,7 +92,7 @@
 /* 行本身用 transform 定位，入场动画只作用于内部各列，避免与定位冲突 */
 .song-row.enter > * { animation: row-in 0.4s var(--ease-out) backwards; animation-delay: calc(min(var(--i, 0), 18) * 18ms); }
 .row-play, .row-cover-overlay { transition: opacity 0.18s; }
-.icon-btn.fav, .icon-btn.more { transition: opacity 0.18s, transform 0.45s var(--spring), background 0.12s; }
+.icon-btn.more { transition: opacity 0.18s, transform 0.45s var(--spring), background 0.12s; }
 .row-cover-overlay.show .eq-wrap { animation: fade 0.3s backwards; }
 
 /* 排序箭头 */
@@ -157,15 +147,12 @@
 .eq i { transition: height 0.2s; }
 
 /* ---------- 右侧面板 ---------- */
-.sidepanel .lyrics, .sidepanel .queue { animation: panel-fade 0.4s var(--ease-out) backwards; }
+.sidepanel .queue { animation: panel-fade 0.4s var(--ease-out) backwards; }
 @keyframes panel-fade { from { opacity: 0; transform: translate3d(12px, 0, 0); } }
 .queue.enter .queue-item { animation: rise 0.45s var(--ease-out) backwards; animation-delay: calc(min(var(--i, 0), 12) * 24ms); }
 .queue-item { transition: background 0.15s; }
 .queue-item.active { animation: queue-glow 0.6s var(--ease-out); }
 @keyframes queue-glow { from { background: var(--accent-soft); } }
-
-/* ---------- 歌词：更柔和的聚焦移动 ---------- */
-.lyric-line { transition: color 0.45s var(--ease-out), transform 0.55s var(--spring), filter 0.45s var(--ease-out), background 0.15s; }
 
 /* ---------- 全屏播放页 ---------- */
 .fullplayer { transition: transform 0.6s var(--ease-sheet), visibility 0s linear 0.6s, background-color 0.9s var(--ease-out); }
