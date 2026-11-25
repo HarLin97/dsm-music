@@ -40,7 +40,7 @@ jobs:
       - run: npm run dist
       - uses: actions/upload-artifact@v4
         with:
-          name: FN-Music-windows
+          name: DSM-Music-windows
           path: |
             release/*.exe
             release/*.blockmap

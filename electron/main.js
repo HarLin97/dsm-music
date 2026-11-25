@@ -479,7 +479,7 @@ async function serveCover(u, target) {
   try {
     const q = u.searchParams
     const r = await covers.get(coverKey(state.base, q.get('coverId') || '', q.get('size') || ''), target)
-    const headers = { 'content-type': r.type || 'application/octet-stream', 'access-control-allow-origin': '*', 'x-fnm-cache': r.source }
+    const headers = { 'content-type': r.type || 'application/octet-stream', 'access-control-allow-origin': '*', 'x-dsm-cache': r.source }
     if (r.status === 200) headers['cache-control'] = 'public, max-age=604800'
     return new Response(r.body, { status: r.status, headers })
   } catch (e) {

@@ -7,8 +7,8 @@ import { applyMotion } from './motion'
 import { DEFAULT_WALLPAPER, applyPalette, isPalette } from './appearance'
 
 const LS = {
-  get(k, d) { try { const v = localStorage.getItem('fnm:' + k); return v === null ? d : JSON.parse(v) } catch { return d } },
-  set(k, v) { try { localStorage.setItem('fnm:' + k, JSON.stringify(v)) } catch {} },
+  get(k, d) { try { const v = localStorage.getItem('dsm:' + k); return v === null ? d : JSON.parse(v) } catch { return d } },
+  set(k, v) { try { localStorage.setItem('dsm:' + k, JSON.stringify(v)) } catch {} },
 }
 
 // ---------- 单例 audio ----------

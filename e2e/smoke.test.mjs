@@ -13,7 +13,7 @@ const require = createRequire(import.meta.url)
 const root = join(import.meta.dirname, '..')
 const PORT = String(15000 + Math.floor(Math.random() * 5000))
 const SERVER = `127.0.0.1:${PORT}`
-const userData = mkdtempSync(join(tmpdir(), 'fnm-e2e-'))
+const userData = mkdtempSync(join(tmpdir(), 'dsm-e2e-'))
 let mock, app, win
 
 // 主窗口、悬浮球与悬浮歌词窗口在主进程中的状态
@@ -286,7 +286,7 @@ test('悬浮球：显示当前歌曲，并能控制播放', async (t) => {
   await ball.locator('.title').getByText(next, { exact: true }).waitFor()
 
   // 滚轮调音量
-  const volume = () => win.evaluate(() => JSON.parse(localStorage.getItem('fnm:volume')) ?? 0.8) // 未调过音量时为默认值 0.8
+  const volume = () => win.evaluate(() => JSON.parse(localStorage.getItem('dsm:volume')) ?? 0.8) // 未调过音量时为默认值 0.8
   const vol = await volume()
   await ball.locator('.orb').hover()
   await ball.mouse.wheel(0, 120)

@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
-contextBridge.exposeInMainWorld('fn', {
+contextBridge.exposeInMainWorld('dsm', {
   platform: process.platform,
   restore: () => ipcRenderer.invoke('auth:restore'),
   serverInfo: (server) => ipcRenderer.invoke('auth:server-info', { server }),
