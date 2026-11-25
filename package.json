@@ -17,7 +17,8 @@
     "check": "npm run lint && npm test && npm run build",
     "screenshots": "vite build && node scripts/screenshots.mjs",
     "promo": "vite build && node scripts/promo/capture.mjs && node scripts/promo/render.mjs",
-    "dist": "vite build && electron-builder --win --publish never"
+    "dist": "vite build && electron-builder --win --publish never",
+    "dist:cn": "vite build && cross-env ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ electron-builder --win --publish never"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
