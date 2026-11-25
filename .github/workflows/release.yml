@@ -110,7 +110,7 @@ jobs:
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: 飞牛音乐 ${{ needs.prepare.outputs.version }}
+          name: 群晖音乐 ${{ needs.prepare.outputs.version }}
           body_path: artifacts/release-notes/notes.md
           prerelease: ${{ needs.prepare.outputs.prerelease == 'true' }}
           make_latest: ${{ needs.prepare.outputs.prerelease != 'true' }}

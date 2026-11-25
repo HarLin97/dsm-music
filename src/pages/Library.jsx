@@ -46,7 +46,7 @@ export function Albums({ recent = false }) {
       </PageHeader>
       {!list && !error && <Loading />}
       {error && <ErrorBox error={error} onRetry={retry} />}
-      {list && !list.length && done && <Empty title="还没有专辑" sub="在飞牛音乐中添加音乐文件夹后，专辑会显示在这里。" icon={Icon.AlbumIcon} />}
+      {list && !list.length && done && <Empty title="还没有专辑" sub="在群晖 Audio Station 中添加音乐文件夹后，专辑会显示在这里。" icon={Icon.AlbumIcon} />}
       {list && list.length > 0 && (
         <>
           {!recent && <div className="count-line">{total || list.length} 张专辑{!done && ' · 正在载入…'}</div>}
@@ -91,7 +91,7 @@ export function Songs() {
       </PageHeader>
       {!items && !error && <Loading />}
       {error && <ErrorBox error={error} onRetry={retry} />}
-      {items && !items.length && done && <Empty title="还没有歌曲" sub="在飞牛音乐中添加音乐文件夹后，歌曲会显示在这里。" />}
+      {items && !items.length && done && <Empty title="还没有歌曲" sub="在群晖 Audio Station 中添加音乐文件夹后，歌曲会显示在这里。" />}
       {items && items.length > 0 && (
         <>
           <div className="count-line">{total || items.length} 首歌曲{!done && ` · 已载入 ${items.length}`}</div>

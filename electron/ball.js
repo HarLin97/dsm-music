@@ -65,7 +65,7 @@ function createBall({ preload, load, readPrefs, writePrefs, command, showMain, m
       alwaysOnTop: true,
       focusable: false, // 点击不抢走当前程序的焦点
       show: false,
-      title: '飞牛音乐 · 悬浮球',
+      title: '群晖音乐 · 悬浮球',
       webPreferences: { preload, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
     })
     w.setAlwaysOnTop(true, 'floating')
