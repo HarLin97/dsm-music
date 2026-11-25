@@ -1,8 +1,13 @@
 // 群晖 Audio Station API 封装。所有 JSON 请求发往 dsm://srv，主进程负责 sid/SynoToken。
+//
+// 真实 DSM 的 Album/Artist 列表只返回名字，不返回稳定 ID，也没有 Album.getinfo；
+// 因此资料库以 Song.list 为唯一数据源，在客户端聚合专辑 / 艺人 / 流派。
+// ID 使用 base64url 编码的名字组合，保证路由和跨页面链接稳定。
 const BASE = 'dsm://srv'
 const SESSION_CODES = new Set([105, 106, 107, 119])
 const LIMIT = 500
 const REQUEST_TIMEOUT = 20000
+const CACHE_TTL = 60_000
 
 export class ApiError extends Error {
   constructor(msg, code) { super(msg); this.code = code }
@@ -16,20 +21,36 @@ const audioOf = (j) => (j && j.additional && j.additional.song_audio) || (j && j
 // 不同群晖版本的 duration 可能是秒或毫秒，bitrate 可能是 bps 或 kbps
 const seconds = (v) => { const n = +v; return Number.isFinite(n) && n > 0 ? (n > 10000 ? n / 1000 : n) : 0 }
 const kbps = (v) => { const n = +v; return Number.isFinite(n) && n > 0 ? (n > 10000 ? Math.round(n / 1000) : Math.round(n)) : 0 }
-const coverOf = (kind, id) => (id ? `${kind}:${id}` : '')
+
+// 稳定、URL 安全的合成 ID
+const encodeId = (s) => btoa(String.fromCharCode(...new TextEncoder().encode(String(s))))
+  .replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+const decodeId = (value) => {
+  let s = String(value).replace(/-/g, '+').replace(/_/g, '/')
+  s += '='.repeat((4 - (s.length % 4)) % 4)
+  return new TextDecoder().decode(Uint8Array.from(atob(s), (c) => c.charCodeAt(0)))
+}
+const albumIdOf = (artist, album) => 'al_' + encodeId(`${artist}\u0000${album}`)
+const artistIdOf = (name) => 'ar_' + encodeId(name)
+const genreIdOf = (name) => 'gr_' + encodeId(name)
 
 export function mapSong(j) {
   const tag = tagOf(j), audio = audioOf(j)
   const ext = str(j.path).includes('.') ? str(j.path).split('.').pop().toUpperCase() : ''
-  const albumId = str(tag.album_id || j.album_id)
+  const id = str(j.id)
+  const artistName = str(tag.artist || tag.album_artist || j.artist, '未知歌手')
+  const albumArtist = str(tag.album_artist || tag.artist || j.artist, artistName)
+  const albumName = str(tag.album || j.album)
   return {
-    id: str(j.id),
+    id,
     title: str(j.title, '未知歌曲'),
-    artist: str(tag.artist || tag.album_artist || j.artist, '未知歌手'),
-    artistId: str(tag.artist_id || j.artist_id),
-    album: str(tag.album || j.album),
-    albumId,
-    coverId: albumId ? coverOf('album', albumId) : coverOf('song', str(j.id)),
+    artist: artistName,
+    artistId: artistIdOf(artistName),
+    albumArtist,
+    albumArtistId: artistIdOf(albumArtist),
+    album: albumName,
+    albumId: albumName ? albumIdOf(albumArtist, albumName) : '',
+    coverId: id ? `song:${id}` : '',
     duration: seconds(tag.duration ?? j.duration ?? audio.duration),
     codec: (str(audio.codec) || ext).toUpperCase(),
     bitrate: kbps(audio.bitrate),
@@ -37,26 +58,34 @@ export function mapSong(j) {
     year: num(tag.year),
     trackNo: num(tag.track ?? tag.track_number),
     discNo: num(tag.disc ?? tag.disc_number),
+    genre: str(tag.genre || j.genre),
   }
 }
 
-export const mapAlbum = (j) => ({
-  id: str(j.id),
-  name: str(j.name, '未知专辑'),
-  artist: str(j.artist, '未知歌手'),
-  artistId: str(j.artist_id),
-  coverId: coverOf('album', str(j.id)),
-  year: num(j.year),
-  trackCount: num(j.song_count ?? j.track_count),
-})
+export const mapAlbum = (j) => {
+  const name = str(j.name || j.album, '未知专辑')
+  const artist = str(j.album_artist || j.display_artist || j.artist, '未知歌手')
+  return {
+    id: albumIdOf(artist, name),
+    name,
+    artist,
+    artistId: artistIdOf(artist),
+    coverId: str(j.coverId),
+    year: num(j.year),
+    trackCount: num(j.song_count ?? j.track_count),
+  }
+}
 
-export const mapArtist = (j) => ({
-  id: str(j.id),
-  name: str(j.name, '未知歌手'),
-  coverId: coverOf('artist', str(j.id)),
-  albumCount: num(j.album_count),
-  trackCount: num(j.song_count ?? j.track_count),
-})
+export const mapArtist = (j) => {
+  const name = str(j.name, '未知歌手')
+  return {
+    id: artistIdOf(name),
+    name,
+    coverId: str(j.coverId),
+    albumCount: num(j.album_count),
+    trackCount: num(j.song_count ?? j.track_count),
+  }
+}
 
 export const mapPlaylist = (j) => ({
   id: str(j.id),
@@ -65,7 +94,10 @@ export const mapPlaylist = (j) => ({
   coverId: '',
 })
 
-export const mapGenre = (j) => ({ id: str(j.id || j.name), name: str(j.name), trackCount: num(j.song_count ?? j.track_count) })
+export const mapGenre = (j) => {
+  const name = str(j.name)
+  return { id: genreIdOf(name), name, trackCount: num(j.song_count ?? j.track_count) }
+}
 
 // ---------- 请求 ----------
 async function raw(api, method, { version = 1, query, timeout = REQUEST_TIMEOUT } = {}) {
@@ -117,11 +149,7 @@ function errorText(code) {
 }
 
 const ADDITIONAL = 'song_tag,song_audio,song_rating'
-const sortParams = (sort) => {
-  const [field, dir] = String(sort || '').split(',')
-  if (!field) return {}
-  return { sort_by: field === 'newTrackAddedAt' ? 'time' : field, sort_direction: (dir || 'asc').toUpperCase() }
-}
+const coll = new Intl.Collator('zh-CN', { numeric: true, sensitivity: 'base' })
 
 async function fetchAll(api, method, query, mapper, key, onPage, version = 1) {
   const out = []
@@ -139,6 +167,99 @@ async function fetchAll(api, method, query, mapper, key, onPage, version = 1) {
 
 const listOf = (data, key, mapper) => (data[key] || []).map(mapper)
 
+// ---------- 资料库缓存（以歌曲为唯一数据源） ----------
+let songsCache = null
+let songsAt = 0
+let songsPromise = null
+
+async function fetchSongs(onPage) {
+  return fetchAll('SYNO.AudioStation.Song', 'list', { library: 'shared', additional: ADDITIONAL }, mapSong, 'songs', onPage, 3)
+}
+
+async function allSongs() {
+  if (songsCache && Date.now() - songsAt < CACHE_TTL) return songsCache
+  if (!songsPromise) {
+    songsPromise = fetchSongs().then((list) => {
+      songsCache = list
+      songsAt = Date.now()
+      return list
+    }).finally(() => { songsPromise = null })
+  }
+  return songsPromise
+}
+
+function deriveAlbums(songs) {
+  const map = new Map()
+  for (const s of songs) {
+    if (!s.albumId) continue
+    let a = map.get(s.albumId)
+    if (!a) {
+      a = {
+        id: s.albumId,
+        name: s.album,
+        artist: s.albumArtist || s.artist,
+        artistId: s.albumArtistId || s.artistId,
+        coverId: s.coverId,
+        year: s.year,
+        trackCount: 0,
+      }
+      map.set(s.albumId, a)
+    }
+    a.trackCount++
+    if (!a.coverId) a.coverId = s.coverId
+  }
+  return [...map.values()]
+}
+
+function deriveArtists(songs) {
+  const map = new Map()
+  for (const s of songs) {
+    if (!s.artistId) continue
+    let a = map.get(s.artistId)
+    if (!a) {
+      a = { id: s.artistId, name: s.artist, coverId: s.coverId, albumCount: 0, trackCount: 0, _albums: new Set() }
+      map.set(s.artistId, a)
+    }
+    a.trackCount++
+    if (s.albumId) a._albums.add(s.albumId)
+    if (!a.coverId) a.coverId = s.coverId
+  }
+  for (const a of map.values()) {
+    a.albumCount = a._albums.size
+    delete a._albums
+  }
+  return [...map.values()]
+}
+
+function deriveGenres(songs) {
+  const map = new Map()
+  for (const s of songs) {
+    if (!s.genre) continue
+    let g = map.get(s.genre)
+    if (!g) {
+      g = { id: genreIdOf(s.genre), name: s.genre, trackCount: 0 }
+      map.set(s.genre, g)
+    }
+    g.trackCount++
+  }
+  return [...map.values()]
+}
+
+function sortAlbums(list, sort = 'name,asc') {
+  const [field, dir] = String(sort || '').split(',')
+  const out = [...list]
+  if (field === 'newTrackAddedAt' || field === 'time') {
+    out.sort((a, b) => (b.year || 0) - (a.year || 0) || coll.compare(a.name, b.name))
+  } else if (field === 'artist') {
+    out.sort((a, b) => coll.compare(a.artist, b.artist) || coll.compare(a.name, b.name))
+  } else {
+    out.sort((a, b) => coll.compare(a.name, b.name))
+  }
+  if (dir === 'desc' && field !== 'newTrackAddedAt' && field !== 'time') out.reverse()
+  return out
+}
+
+// ---------- 小缓存（歌单） ----------
 const cache = new Map()
 function cached(key, ttl, fn) {
   const hit = cache.get(key)
@@ -150,60 +271,74 @@ function cached(key, ttl, fn) {
 
 // ---------- 公开接口 ----------
 export const api = {
-  albums: (sort = 'name,asc', onPage) => fetchAll('SYNO.AudioStation.Album', 'list', { ...sortParams(sort), library: 'shared' }, mapAlbum, 'albums', onPage, 1),
-  albumsPage: async (size, sort = 'name,asc') => listOf(await call('SYNO.AudioStation.Album', 'list', { version: 1, query: { ...sortParams(sort), library: 'shared', offset: 0, limit: size } }), 'albums', mapAlbum),
-  album: async (id) => {
-    const d = await call('SYNO.AudioStation.Album', 'getinfo', { version: 1, query: { id } })
-    return mapAlbum(d.album || d)
+  albums: async (sort = 'name,asc', onPage) => {
+    const list = sortAlbums(deriveAlbums(await allSongs()), sort)
+    onPage?.(list, list.length)
+    return list
   },
-  albumSongs: async (id) => {
-    const d = await call('SYNO.AudioStation.Song', 'list', { version: 3, query: { album: id, library: 'shared', additional: ADDITIONAL, offset: 0, limit: 500 } })
-    return listOf(d, 'songs', mapSong).sort((a, b) => (a.discNo - b.discNo) || (a.trackNo - b.trackNo))
-  },
-  artistAlbums: async (id) => listOf(await call('SYNO.AudioStation.Album', 'list', { version: 1, query: { artist: id, library: 'shared', offset: 0, limit: 500 } }), 'albums', mapAlbum),
+  albumsPage: async (size, sort = 'name,asc') => sortAlbums(deriveAlbums(await allSongs()), sort).slice(0, size),
+  album: async (id) => deriveAlbums(await allSongs()).find((a) => a.id === id) || null,
+  albumSongs: async (id) => (await allSongs())
+    .filter((s) => s.albumId === id)
+    .sort((a, b) => (a.discNo - b.discNo) || (a.trackNo - b.trackNo)),
+  artistAlbums: async (id) => sortAlbums(deriveAlbums((await allSongs()).filter((s) => s.artistId === id)), 'name,asc'),
 
-  songs: (onPage) => fetchAll('SYNO.AudioStation.Song', 'list', { library: 'shared', additional: ADDITIONAL }, mapSong, 'songs', onPage, 3),
-  artistSongs: async (id, size = 300) => listOf(await call('SYNO.AudioStation.Song', 'list', { version: 3, query: { artist: id, library: 'shared', additional: ADDITIONAL, offset: 0, limit: size } }), 'songs', mapSong),
+  songs: async (onPage) => {
+    if (songsCache && Date.now() - songsAt < CACHE_TTL) {
+      onPage?.(songsCache, songsCache.length)
+      return songsCache
+    }
+    if (!songsPromise) {
+      songsPromise = fetchSongs((list, total) => onPage?.(list, total)).then((list) => {
+        songsCache = list
+        songsAt = Date.now()
+        return list
+      }).finally(() => { songsPromise = null })
+    }
+    return songsPromise
+  },
+  artistSongs: async (id, size = 300) => (await allSongs()).filter((s) => s.artistId === id).slice(0, size),
   genreSongs: async (id, name) => {
-    const d = await call('SYNO.AudioStation.Song', 'list', { version: 3, query: { genre: id, library: 'shared', additional: ADDITIONAL, offset: 0, limit: 500 } })
-    const list = listOf(d, 'songs', mapSong)
-    if (list.length || !name || name === id) return list
-    const fallback = await call('SYNO.AudioStation.Song', 'list', { version: 3, query: { genre: name, library: 'shared', additional: ADDITIONAL, offset: 0, limit: 500 } })
-    return listOf(fallback, 'songs', mapSong)
+    const genre = String(id).startsWith('gr_') ? decodeId(String(id).slice(3)) : (name || id)
+    return (await allSongs()).filter((s) => s.genre === genre)
   },
 
-  artists: async () => cached('artists', 60_000, () => fetchAll('SYNO.AudioStation.Artist', 'list', {}, mapArtist, 'artists', undefined, 1)),
-  genres: async () => listOf(await call('SYNO.AudioStation.Genre', 'list', { version: 1, query: { offset: 0, limit: 500 } }), 'genres', mapGenre),
+  artists: async () => deriveArtists(await allSongs()).sort((a, b) => coll.compare(a.name, b.name)),
+  genres: async () => deriveGenres(await allSongs()).sort((a, b) => coll.compare(a.name, b.name)),
 
-  playlists: async () => cached('playlists', 30_000, async () => listOf(await call('SYNO.AudioStation.Playlist', 'list', { version: 2, query: { offset: 0, limit: 200 } }), 'playlists', mapPlaylist)),
+  playlists: async () => cached('playlists', 30_000, async () =>
+    listOf(await call('SYNO.AudioStation.Playlist', 'list', { version: 3, query: { offset: 0, limit: 200 } }), 'playlists', mapPlaylist)),
   playlistSongs: async (id, size = 500) => listOf(await call('SYNO.AudioStation.Song', 'list', { version: 3, query: { playlist: id, library: 'shared', additional: ADDITIONAL, offset: 0, limit: size } }), 'songs', mapSong),
-  playlistCover: (id) => cached('plcover:' + id, 120_000, async () => (await api.playlistSongs(id, 6)).find((x) => x.coverId)?.coverId || ''),
+  playlistCover: (id) => cached('plcover:' + id, 120_000, async () =>
+    (await api.playlistSongs(id, 6)).find((x) => x.coverId)?.coverId || ''),
 
   search: async (q) => {
-    const [songs, albums, artists] = await Promise.all([
-      call('SYNO.AudioStation.Song', 'list', { version: 3, query: { keyword: q, library: 'shared', additional: ADDITIONAL, offset: 0, limit: 30 } }),
-      call('SYNO.AudioStation.Album', 'list', { version: 1, query: { keyword: q, library: 'shared', offset: 0, limit: 20 } }),
-      call('SYNO.AudioStation.Artist', 'list', { version: 1, query: { keyword: q, offset: 0, limit: 20 } }),
-    ])
-    return { songs: listOf(songs, 'songs', mapSong), albums: listOf(albums, 'albums', mapAlbum), artists: listOf(artists, 'artists', mapArtist) }
+    const k = String(q || '').toLowerCase().trim()
+    if (!k) return { songs: [], albums: [], artists: [] }
+    const songs = await allSongs()
+    const hit = (...vals) => vals.some((v) => String(v || '').toLowerCase().includes(k))
+    return {
+      songs: songs.filter((s) => hit(s.title, s.artist, s.album)).slice(0, 30),
+      albums: sortAlbums(deriveAlbums(songs), 'name,asc').filter((a) => hit(a.name, a.artist)).slice(0, 20),
+      artists: deriveArtists(songs).filter((a) => hit(a.name)).slice(0, 20).sort((a, b) => coll.compare(a.name, b.name)),
+    }
   },
 }
 
 // ---------- 资源地址 ----------
 const SIZE = (px) => (px <= 160 ? 'small' : px <= 600 ? 'medium' : px <= 1024 ? 'large' : 'original')
 
+// 真实 Audio Station 只有 getsongcover/getfoldercover/getcover；
+// 我们的 album/artist 封面都取所属歌曲的 coverId（song:<id>）。
 export const coverUrl = (coverId, size) => {
-  if (!coverId) return ''
-  const i = String(coverId).indexOf(':')
-  if (i < 0) return ''
-  const kind = coverId.slice(0, i)
-  const id = coverId.slice(i + 1)
-  const method = { album: 'getalbumcover', artist: 'getartistcover', song: 'getsongcover' }[kind]
-  if (!method || !id) return ''
+  const s = String(coverId || '')
+  if (!s.startsWith('song:')) return ''
+  const id = s.slice(5)
+  if (!id) return ''
   const u = new URL(BASE + '/webapi/entry.cgi')
   u.searchParams.set('api', 'SYNO.AudioStation.Cover')
   u.searchParams.set('version', '1')
-  u.searchParams.set('method', method)
+  u.searchParams.set('method', 'getsongcover')
   u.searchParams.set('id', id)
   u.searchParams.set('size', SIZE(size || 160))
   return u.toString()
@@ -218,8 +353,18 @@ export const streamUrl = (songId) => {
   return u.toString()
 }
 
-// ---------- 缓存 ----------
+// ---------- 缓存失效 ----------
 export function invalidate(prefix = '') {
   for (const k of [...cache.keys()]) if (k.startsWith(prefix)) cache.delete(k)
+  if (!prefix) {
+    songsCache = null
+    songsAt = 0
+    songsPromise = null
+  }
 }
-export const clearCache = () => cache.clear()
+export const clearCache = () => {
+  cache.clear()
+  songsCache = null
+  songsAt = 0
+  songsPromise = null
+}

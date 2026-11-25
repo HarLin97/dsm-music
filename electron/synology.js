@@ -102,13 +102,11 @@ function coverSize(size) {
 
 // 把渲染层的 coverId（album:<id> / artist:<id> / song:<id>）变成封面接口 URL
 function coverUrl(base, coverId, size = 'small') {
-  const i = String(coverId || '').indexOf(':')
-  if (i < 0) return ''
-  const kind = coverId.slice(0, i)
-  const id = coverId.slice(i + 1)
-  const method = { album: 'getalbumcover', artist: 'getartistcover', song: 'getsongcover' }[kind]
-  if (!method || !id) return ''
-  return apiUrl(base, 'SYNO.AudioStation.Cover', method, { id, size: coverSize(size) }, 1)
+  const s = String(coverId || '')
+  if (!s.startsWith('song:')) return ''
+  const id = s.slice(5)
+  if (!id) return ''
+  return apiUrl(base, 'SYNO.AudioStation.Cover', 'getsongcover', { id, size: coverSize(size) }, 1)
 }
 
 module.exports = {
