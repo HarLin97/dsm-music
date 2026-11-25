@@ -126,6 +126,13 @@ test('悬浮歌词：播放栏按钮可开关浮窗', async () => {
   await until(async () => !(await lyricsVisible()), '关闭后应隐藏悬浮歌词窗口')
 })
 
+test('全屏播放页显示歌词', async () => {
+  await win.locator('.pb-cover').click()
+  await win.locator('.fullplayer.open .fp-side .lyrics.synced .lyric-line').first().waitFor()
+  await win.keyboard.press('Escape')
+  await win.waitForFunction(() => !document.querySelector('.fullplayer.open'))
+})
+
 test('播放列表：新建、加歌、移除、重命名、删除', async () => {
   const nav = win.getByRole('navigation', { name: '主导航' })
   const name = 'E2E 测试歌单'
