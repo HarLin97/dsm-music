@@ -170,6 +170,30 @@ test('播放列表：新建、加歌、移除、重命名、删除', async () =>
   await renamed.waitFor({ state: 'detached' })
 })
 
+test('编辑歌曲信息：读取标签，确认后写回 NAS 文件', async () => {
+  await win.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '歌曲', exact: true }).click()
+  await win.getByRole('heading', { name: '歌曲' }).waitFor()
+  const first = win.getByRole('row').nth(1)
+  const oldTitle = await first.locator('.t1').innerText()
+  await first.click({ button: 'right' })
+  await win.getByRole('menuitem', { name: '编辑歌曲信息…' }).click()
+
+  const editor = win.getByRole('dialog', { name: '编辑歌曲信息' })
+  const titleInput = editor.locator('input[data-autofocus]')
+  await titleInput.waitFor()
+  assert.equal(await titleInput.inputValue(), oldTitle, '应读取 NAS 上的原始标题')
+
+  const next = `${oldTitle}（已编辑）`
+  await titleInput.fill(next)
+  await editor.getByRole('button', { name: '保存', exact: true }).click()
+  const confirm = win.getByRole('dialog', { name: '保存到音乐文件？' })
+  await confirm.getByRole('button', { name: '保存', exact: true }).click()
+
+  await win.getByText('歌曲信息已保存到 NAS').waitFor()
+  await editor.waitFor({ state: 'detached' })
+  await win.locator('.songlist .t1').getByText(next, { exact: true }).waitFor()
+})
+
 test('会话过期后使用设备令牌静默续期', async () => {
   await fetch(`http://${SERVER}/__mock/expire`)
   await win.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '专辑', exact: true }).click()

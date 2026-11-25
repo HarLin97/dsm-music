@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { api, clearCache, coverUrl, mapSong, mapAlbum, mapArtist, mapPlaylist, streamUrl } from '../src/api.js'
+import { api, clearCache, coverUrl, mapSong, mapAlbum, mapArtist, mapPlaylist, songPatchFromTag, streamUrl } from '../src/api.js'
 
 const songRaw = {
   id: 'music_1',
@@ -43,6 +43,20 @@ describe('其他映射', () => {
     expect(artist).toMatchObject({ name: '周杰伦', albumCount: 3, trackCount: 30, coverId: '' })
     expect(artist.id).toMatch(/^ar_/)
     expect(mapPlaylist({ id: 'playlist_1', name: '通勤', song_count: 12 })).toMatchObject({ id: 'playlist_1', name: '通勤', trackCount: 12 })
+  })
+})
+
+describe('标签编辑后的歌曲字段', () => {
+  const s = mapSong(songRaw)
+  it('按新标签更新合成 ID 与文字字段', () => {
+    const p = songPatchFromTag(s, { title: '新标题', artist: '新歌手', album_artist: '新专辑歌手', album: '新专辑', genre: '摇滚', year: 2020, track: 3, disc: 1 })
+    expect(p).toMatchObject({ title: '新标题', artist: '新歌手', albumArtist: '新专辑歌手', album: '新专辑', genre: '摇滚', year: 2020, trackNo: 3, discNo: 1 })
+    expect(p.artistId).toBe(mapSong({ ...songRaw, additional: { song_tag: { artist: '新歌手', album: '新专辑', album_artist: '新专辑歌手' } } }).artistId)
+    expect(p.albumId).toMatch(/^al_/)
+  })
+  it('空标签回退到原歌曲信息', () => {
+    const p = songPatchFromTag(s, { title: '', artist: '', album: '', year: 0 })
+    expect(p).toMatchObject({ title: '夜曲', artist: '周杰伦', album: '', albumId: '', year: 0 })
   })
 })
 

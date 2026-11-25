@@ -629,6 +629,28 @@ h1, h2 { margin: 0; }
 .dialog-msg { font-size: 13px; color: var(--text2); margin-bottom: 8px; line-height: 1.5; white-space: pre-line; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 
+/* 编辑歌曲信息（写回 NAS 文件） */
+.tag-editor {
+  width: min(560px, 100%); max-height: calc(100vh - 40px); overflow: auto; padding: 20px 22px; border-radius: 14px;
+  background: var(--panel); box-shadow: var(--shadow-pop); animation: pop 0.2s cubic-bezier(0.3, 0.7, 0.3, 1.3); outline: none;
+}
+.tag-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.tag-head .dialog-title { margin-bottom: 4px; }
+.tag-path { font-size: 11.5px; color: var(--text2); margin-bottom: 14px; overflow-wrap: anywhere; user-select: text; }
+.tag-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.tag-field { display: flex; flex-direction: column; gap: 5px; font-size: 12px; font-weight: 600; color: var(--text2); }
+.tag-field.wide { grid-column: 1 / -1; }
+.tag-field .input { font-weight: 400; }
+.tag-field.lyrics { margin-top: 12px; }
+.tag-lyrics { min-height: 110px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; line-height: 1.55; }
+.tag-warn { display: flex; align-items: flex-start; gap: 6px; margin-top: 12px; font-size: 12px; line-height: 1.45; color: var(--text2); }
+.tag-warn svg { flex: none; margin-top: 1px; }
+.tag-state { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 36px 0; font-size: 13px; color: var(--text2); text-align: center; }
+.tag-state p { color: #ff3b30; white-space: pre-line; line-height: 1.5; }
+.tag-spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--sep); border-top-color: var(--accent); animation: tag-spin 0.8s linear infinite; }
+@keyframes tag-spin { to { transform: rotate(360deg); } }
+@media (max-width: 520px) { .tag-grid { grid-template-columns: 1fr; } }
+
 .toast {
   position: fixed; left: 50%; bottom: calc(var(--bar-h) + 16px); z-index: 110; transform: translate(-50%, 20px); max-width: min(520px, calc(100vw - 40px));
   padding: 10px 18px; border-radius: 22px; background: rgba(30, 30, 30, 0.9); color: #fff;

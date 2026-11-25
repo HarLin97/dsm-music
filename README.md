@@ -14,6 +14,7 @@
 - **歌曲列表**：单击 / Ctrl 多选 / Shift 连选，↑↓ 键盘导航，右键菜单对多首歌曲操作。
 - **播放栏**：随机、循环、上一首 / 下一首、可键盘操作的进度和音量滑块、音质标识、队列管理，重启后恢复上次的队列和播放位置。
 - **播放列表**：新建、重命名、删除、添加歌曲、移除歌曲；支持把歌曲拖到侧边栏歌单，或在歌曲右键菜单里添加。编辑歌单需要该账号在 Audio Station 中拥有 `playlist_edit` 权限。
+- **歌曲信息编辑**：歌曲右键菜单的“编辑歌曲信息…”可修改标题、艺术家、专辑、专辑艺术家、作曲、流派、年份、音轨、碟片和内嵌歌词。保存会直接写回 NAS 上的音乐文件（TagLib），需要 `tag_edit` 权限；保存前会再次确认。
 - **歌词**：播放栏歌词按钮 / Ctrl+L 打开歌词面板，全屏播放页显示同步歌词，支持双语译文；独立桌面悬浮歌词窗口、样式设置和托盘入口；悬浮球显示当前歌词行。歌词优先取 NAS（`getlyrics` / NAS 歌词插件 `searchlyrics`），为空时用 LRCLIB 兜底。
 - **全屏播放页**：封面取色动态模糊背景、歌词、播放队列、音质信息。
 - **系统集成**：Windows 媒体控制（SMTC）、键盘媒体键、窗口标题显示当前歌曲。
@@ -97,6 +98,7 @@ electron/lyricsWindow.js 悬浮歌词窗口
 electron/preload.js   向渲染进程暴露的 window.dsm IPC
 src/api.js            群晖 API 封装、资料库聚合、歌词、播放列表与 DTO 映射
 src/lyrics.js         歌词加载/缓存、LRC 解析与双语合并
+src/components/TagEditor.jsx 歌曲标签编辑对话框
 src/store.js          播放器 / 界面 / 登录状态（zustand）
 src/components/       播放栏、侧边栏、歌曲列表、卡片、菜单、全屏播放页
 src/pages/            各页面
@@ -111,7 +113,7 @@ e2e/                  端到端测试
 
 群晖没有公开完整的 Audio Station API 文档。本项目使用的接口来自社区实现（见设计文档），按 DSM 7 的 Web API 实现；首次连接真实 NAS 时建议先运行 `npm run probe` 核对返回结构。如果群晖更新后接口有变化，请调整 `electron/synology.js`、`src/api.js` 与 `dev/mock-dsm.js`。
 
-歌单写操作使用 `SYNO.AudioStation.Playlist` 的 `create` / `rename` / `delete` / `updatesongs`。如果账号没有 `playlist_edit` 权限，创建或编辑会失败；请在 Audio Station 的用户权限中开启。歌词兜底 LRCLIB 是可选的外部服务，不需要 API Key。
+歌单写操作使用 `SYNO.AudioStation.Playlist` 的 `create` / `rename` / `delete` / `updatesongs`。如果账号没有 `playlist_edit` 权限，创建或编辑会失败；请在 Audio Station 的用户权限中开启。歌曲标签编辑使用 Audio Station 内部的 `tag_editor.cgi`（TagLib 写文件），需要 `tag_edit` 权限，并会直接覆盖原文件的标签。歌词兜底 LRCLIB 是可选的外部服务，不需要 API Key。
 
 不支持 QuickConnect 中转，请填写 IP 或 DDNS 地址。
 

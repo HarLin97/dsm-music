@@ -147,7 +147,7 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = fa
     path: t.path,
     type: 'file',
     additional: {
-      song_tag: { album: t.album, album_id: t.album_id, artist: t.artist, artist_id: t.artist_id, genre: t.genre, year: t.year, track: t.track, disc: t.disc, duration: t.duration },
+      song_tag: { album: t.album, album_id: t.album_id, artist: t.artist, artist_id: t.artist_id, album_artist: t.album_artist || t.artist, composer: t.composer || '', genre: t.genre, year: t.year, track: t.track, disc: t.disc, duration: t.duration },
       song_audio: { codec: t.codec, bitrate: t.bitrate, frequency: t.frequency },
       song_rating: { rating: 0 },
     },
@@ -232,6 +232,46 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = fa
         out.did = d
       }
       return json(res, ok(out))
+    }
+
+    if (u.pathname === '/webman/3rdparty/AudioStation/tagEditorUI/tag_editor.cgi') {
+      if (!authOk(req, q)) return json(res, fail(119))
+      const form = await readForm(req)
+      const action = form.get('action')
+      const tagFile = (t) => ({
+        path: t.path, title: t.title, artist: t.artist, album: t.album, album_artist: t.album_artist || t.artist,
+        composer: t.composer || '', genre: t.genre || '', year: t.year || 0, track: t.track || 0, disc: t.disc || 0,
+      })
+      if (action === 'load') {
+        let infos = []
+        try { infos = JSON.parse(form.get('audioInfos') || '[]') } catch {}
+        const files = infos.map((x) => data.tracks.find((t) => t.path === x.path)).filter(Boolean)
+        return json(res, {
+          success: true,
+          files: files.map(tagFile),
+          lyrics: files[0]?.lyrics || '',
+          read_fail_count: infos.length - files.length,
+        })
+      }
+      if (action === 'apply') {
+        let items = []
+        try { items = JSON.parse(form.get('data') || '[]') } catch {}
+        const files = []
+        const write_fail_files = []
+        for (const item of items) {
+          const path = item.audioInfos?.[0]?.path
+          const t = data.tracks.find((x) => x.path === path)
+          if (!t) { write_fail_files.push(path); continue }
+          for (const k of ['title', 'artist', 'album', 'composer', 'genre', 'lyrics']) {
+            if (item[k] !== undefined) t[k] = String(item[k])
+          }
+          if (item.album_artist !== undefined) t.album_artist = String(item.album_artist)
+          for (const k of ['year', 'track', 'disc']) if (item[k] !== undefined) t[k] = Number(item[k]) || 0
+          files.push(tagFile(t))
+        }
+        return json(res, { success: true, files, write_fail_files, read_fail_count: 0 })
+      }
+      return json(res, { success: false, error: 'error_invalid_action' })
     }
 
     if (!authOk(req, q)) return json(res, fail(119))

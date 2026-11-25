@@ -234,6 +234,45 @@ describe('DSM 模拟服务器', () => {
     }
   })
 
+  it('标签编辑器可以读取并写回歌曲标签', async () => {
+    const sid = (await get(AUTH + '&otp_code=123456')).data.sid
+    const songs = await get(songListPath(sid, '&limit=1'))
+    const song = songs.data.songs[0]
+    const url = `/webman/3rdparty/AudioStation/tagEditorUI/tag_editor.cgi?_sid=${sid}`
+    const post = (form) => fetch(base + url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(form).toString(),
+    }).then((r) => r.json())
+
+    const loaded = await post({ action: 'load', audioInfos: JSON.stringify([{ path: song.path }]) })
+    expect(loaded.success).toBe(true)
+    expect(loaded.files[0]).toMatchObject({ path: song.path, title: song.title, artist: song.additional.song_tag.artist })
+
+    const applied = await post({
+      action: 'apply',
+      data: JSON.stringify([{
+        audioInfos: [{ path: song.path }],
+        title: '改写标题', artist: '改写歌手', album_artist: '改写专辑歌手', album: '改写专辑',
+        composer: '作曲', genre: '摇滚', year: 2024, track: 2, disc: 1, lyrics: '[00:01.00]测试',
+      }]),
+    })
+    expect(applied.success).toBe(true)
+    expect(applied.write_fail_files).toEqual([])
+
+    const after = await get(songListPath(sid, '&limit=500'))
+    const changed = after.data.songs.find((x) => x.id === song.id)
+    expect(changed.title).toBe('改写标题')
+    expect(changed.additional.song_tag).toMatchObject({ artist: '改写歌手', album_artist: '改写专辑歌手', album: '改写专辑', genre: '摇滚', year: 2024, track: 2 })
+
+    const reloaded = await post({ action: 'load', audioInfos: JSON.stringify([{ path: song.path }]) })
+    expect(reloaded.lyrics).toBe('[00:01.00]测试')
+    expect(reloaded.files[0]).toMatchObject({ title: '改写标题', composer: '作曲' })
+
+    const missing = await post({ action: 'apply', data: JSON.stringify([{ audioInfos: [{ path: '/music/不存在.mp3' }], title: 'x' }]) })
+    expect(missing.write_fail_files).toEqual(['/music/不存在.mp3'])
+  })
+
   it('start 在端口被占用时 reject', async () => {
     const first = await startMock()
     const second = createMockServer()

@@ -114,6 +114,7 @@
 @keyframes dialog-in { from { opacity: 0; transform: scale(0.88) translate3d(0, 8px, 0); } }
 .dialog-mask.leaving { animation: mask-out 0.18s var(--ease-in) backwards; pointer-events: none; }
 .dialog-mask.leaving .dialog { animation: dialog-out 0.18s var(--ease-in) backwards; }
+.dialog-mask.leaving .tag-editor { animation: dialog-out 0.18s var(--ease-in) backwards; }
 @keyframes mask-out { to { opacity: 0; } }
 @keyframes dialog-out { to { opacity: 0; transform: scale(0.95); } }
 

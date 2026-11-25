@@ -23,6 +23,8 @@ contextBridge.exposeInMainWorld('dsm', {
   trayInfo: () => ipcRenderer.invoke('tray:info'),
   setPlayerState: (s) => ipcRenderer.send('player:state', s),
   lyricsExternal: (song) => ipcRenderer.invoke('lyrics:external', song),
+  tagsLoad: (path) => ipcRenderer.invoke('tags:load', { path }),
+  tagsApply: (path, tags) => ipcRenderer.invoke('tags:apply', { path, tags }),
   lyricsGet: () => ipcRenderer.invoke('lyrics:get'),
   lyricsSetOn: (on) => ipcRenderer.invoke('lyrics:set-on', !!on),
   lyricsSetStyle: (patch) => ipcRenderer.invoke('lyrics:set-style', patch || {}),

@@ -43,6 +43,7 @@ export function mapSong(j) {
   const albumName = str(tag.album || j.album)
   return {
     id,
+    path: str(j.path),
     title: str(j.title, '未知歌曲'),
     artist: artistName,
     artistId: artistIdOf(artistName),
@@ -59,6 +60,28 @@ export function mapSong(j) {
     trackNo: num(tag.track ?? tag.track_number),
     discNo: num(tag.disc ?? tag.disc_number),
     genre: str(tag.genre || j.genre),
+  }
+}
+
+// 标签编辑器保存成功后，把 TagLib 返回的标签转换成资料库歌曲字段，
+// 避免为了即时刷新再拉一遍 Song.list（NAS 索引也可能稍有延迟）。
+export function songPatchFromTag(song, tag = {}) {
+  const artist = str(tag.artist || tag.album_artist || song?.artist) || song?.artist || '未知歌手'
+  const albumArtist = str(tag.album_artist || tag.artist || artist) || artist
+  const album = str(tag.album)
+  return {
+    title: str(tag.title) || song?.title || '未知歌曲',
+    artist,
+    artistId: artistIdOf(artist),
+    albumArtist,
+    albumArtistId: artistIdOf(albumArtist),
+    album,
+    albumId: album ? albumIdOf(albumArtist, album) : '',
+    composer: str(tag.composer),
+    genre: str(tag.genre),
+    year: num(tag.year),
+    trackNo: num(tag.track),
+    discNo: num(tag.disc),
   }
 }
 

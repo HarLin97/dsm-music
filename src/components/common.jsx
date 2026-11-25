@@ -407,6 +407,7 @@ export function useSongMenu() {
       },
       one?.albumId && { label: '前往专辑', icon: Icon.AlbumIcon, onClick: () => navigate(`/album/${one.albumId}`) },
       one?.artistId && { label: '前往艺人', icon: Icon.Mic, onClick: () => navigate(`/artist/${one.artistId}`) },
+      one?.path && { label: '编辑歌曲信息…', icon: Icon.Edit, onClick: () => ui.openTagEditor(one) },
       ...(extra.length ? ['-', ...extra] : []),
     ]
   }

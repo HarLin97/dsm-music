@@ -334,6 +334,33 @@ const proxyError = (e) => new Response(JSON.stringify({ success: false, error: {
   headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' },
 })
 
+// 群晖的写标签接口是 Audio Station Web UI 的 tag_editor.cgi（基于 TagLib），
+// 不是公开的 SYNO.AudioStation.Tag。请求直接带 Audio Station 会话 Cookie。
+const TAG_EDITOR_PATH = '/webman/3rdparty/AudioStation/tagEditorUI/tag_editor.cgi'
+const TAG_ERRORS = {
+  error_noprivilege: '没有修改标签的权限（请在 Audio Station 中为账号开启“编辑音乐标签”）',
+  error_fs_ro: '音乐文件夹是只读的，无法写入',
+  error_file_not_exist: '歌曲文件不存在',
+}
+const tagErrorText = (code) => {
+  const key = code && typeof code === 'object' ? (code.code || code.message) : code
+  return TAG_ERRORS[key] || (key ? `修改标签失败（${key}）` : '修改标签失败')
+}
+const validTagPath = (p) => typeof p === 'string' && p.startsWith('/') && !p.split('/').includes('..')
+async function tagEditorRequest(fields) {
+  if (!state.base) throw new Error('尚未登录')
+  const res = await net.fetch(state.base + TAG_EDITOR_PATH, {
+    method: 'POST',
+    headers: { ...sessionHeaders(state.sid, state.synotoken), 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(fields).toString(),
+    signal: AbortSignal.timeout(20000),
+  })
+  const text = await res.text()
+  let json
+  try { json = JSON.parse(text) } catch { throw new Error(`标签服务器响应异常（HTTP ${res.status}）`) }
+  return json
+}
+
 async function serveCover(u, target) {
   try {
     const q = u.searchParams
@@ -493,6 +520,54 @@ function registerIpc() {
       return await fetchLrclib((url, opts) => net.fetch(url, opts), song || {})
     } catch (e) {
       return { lrc: '', error: friendlyError(e) }
+    }
+  })
+
+  // 编辑歌曲标签：写回 NAS 上的音乐文件（TagLib），需要账号具备 tag_edit 权限。
+  ipcMain.handle('tags:load', async (_e, payload) => {
+    const path = payload?.path
+    if (!validTagPath(path)) return { ok: false, error: '歌曲路径无效' }
+    try {
+      const r = await tagEditorRequest({ action: 'load', audioInfos: JSON.stringify([{ path }]) })
+      if (r?.error) return { ok: false, error: tagErrorText(r.error) }
+      if (!r?.success) return { ok: false, error: '读取标签失败' }
+      const file = r.files?.[0]
+      if (!file || r.read_fail_count) return { ok: false, error: '无法读取这首歌的标签' }
+      return { ok: true, tag: { ...file, lyrics: r.lyrics || '' } }
+    } catch (e) {
+      return { ok: false, error: friendlyError(e) }
+    }
+  })
+
+  ipcMain.handle('tags:apply', async (_e, payload) => {
+    const path = payload?.path
+    const tags = payload?.tags || {}
+    if (!validTagPath(path)) return { ok: false, error: '歌曲路径无效' }
+    const text = (v) => (v === undefined || v === null ? '' : String(v))
+    const int = (v) => { const n = Number.parseInt(v, 10); return Number.isFinite(n) && n > 0 ? n : 0 }
+    const item = {
+      audioInfos: [{ path }],
+      title: text(tags.title),
+      artist: text(tags.artist),
+      album: text(tags.album),
+      album_artist: text(tags.albumArtist),
+      composer: text(tags.composer),
+      genre: text(tags.genre),
+      year: int(tags.year),
+      track: int(tags.track),
+      disc: int(tags.disc),
+      lyrics: text(tags.lyrics),
+    }
+    try {
+      const r = await tagEditorRequest({ action: 'apply', data: JSON.stringify([item]) })
+      if (r?.error) return { ok: false, error: tagErrorText(r.error) }
+      if (!r?.success) return { ok: false, error: '保存标签失败' }
+      const failed = r.write_fail_files || []
+      if (failed.length) return { ok: false, error: `文件写入失败（${failed.length} 个）` }
+      const file = r.files?.[0]
+      return { ok: true, tag: { ...(file || item), lyrics: item.lyrics } }
+    } catch (e) {
+      return { ok: false, error: friendlyError(e) }
     }
   })
 

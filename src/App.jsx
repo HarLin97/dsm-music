@@ -8,6 +8,7 @@ import { PlayerBar, SidePanel, FullPlayer } from './components/Player'
 import { ContextMenu, Dialog, ErrorBoundary, ScrollCtx, Spinner, Toast } from './components/common'
 import { AppearancePanel, Wallpaper, useActiveWallpaper } from './components/Appearance'
 import { FloatingLyricsSettings } from './components/FloatingLyricsSettings'
+import TagEditor from './components/TagEditor'
 import * as Icon from './icons'
 import Login from './pages/Login'
 import Home from './pages/Home'
@@ -238,6 +239,7 @@ export default function App() {
         {status === 'loading' && <div className="boot"><Spinner size={32} /></div>}
         {status === 'out' && <Login />}
         {status === 'in' && <Shell />}
+        <TagEditor />
         <ContextMenu />
         <Dialog />
         <Toast />

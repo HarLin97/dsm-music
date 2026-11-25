@@ -50,6 +50,7 @@ export const useUI = create((set, get) => ({
   lyricsBackgroundUrl: '', // 悬浮歌词自定义背景的 blob URL（图片本身存在主进程 userData 里）
   pageTitle: '', // 当前页面标题，滚动后显示在顶部导航条里
   scrolled: false,
+  tagEditor: null, // 正在编辑标签的歌曲
 
   showToast(text) {
     const id = Date.now()
@@ -66,6 +67,8 @@ export const useUI = create((set, get) => ({
   toggleTranslation: () => set((s) => { LS.set('translation', !s.translation); return { translation: !s.translation } }),
   openLyricsSettings: () => set({ lyricsSettingsOpen: true }),
   closeLyricsSettings: () => set({ lyricsSettingsOpen: false }),
+  openTagEditor: (song) => set({ tagEditor: song }),
+  closeTagEditor: () => set({ tagEditor: null }),
   async loadLyricsPrefs() {
     const r = await window.dsm.lyricsGet?.().catch(() => null)
     if (!r) return
@@ -303,6 +306,17 @@ export const usePlayer = create((set, get) => ({
     set({ index: i })
     get()._load(song)
     get()._persist()
+  },
+
+  /** 标签修改后同步播放器里的歌曲信息（包括当前播放条和媒体会话） */
+  updateSong(id, patch) {
+    const same = (s) => s && s.id === id
+    const queue = get().queue.map((s) => (same(s) ? { ...s, ...patch } : s))
+    const original = get().original.map((s) => (same(s) ? { ...s, ...patch } : s))
+    set({ queue, original })
+    get()._persist()
+    const cur = queue[get().index]
+    if (same(cur)) updateMediaSession(cur)
   },
 
   playNext(songs) {
