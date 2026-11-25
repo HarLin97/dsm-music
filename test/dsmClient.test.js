@@ -32,11 +32,33 @@ describe('createDsmClient', () => {
     const r = await client.call('http://nas', { api: 'SYNO.AudioStation.Song', method: 'list', version: 3, params: { offset: 0, limit: 5 }, sid: 's1', synotoken: 't1' })
     expect(r.success).toBe(true)
     expect(seen[0].opts.headers).toEqual({ Cookie: 'id=s1', 'X-SYNO-TOKEN': 't1' })
+    expect(seen[0].url).toContain('_sid=s1')
     expect(seen[0].url).toContain('limit=5')
   })
 
   it('非 JSON 响应不会抛解析异常', async () => {
     const client = createDsmClient({ fetchImpl: async () => ({ status: 500, text: async () => 'oops' }) })
     await expect(client.call('http://nas', { api: 'X', method: 'y' })).resolves.toEqual({ success: false, error: { code: 500 } })
+  })
+
+  it('login 非 JSON 500 返回状态码', async () => {
+    const client = createDsmClient({ fetchImpl: async () => ({ status: 500, text: async () => 'oops' }) })
+    await expect(client.login('http://nas', { account: 'demo', password: 'demo' })).resolves.toEqual({ ok: false, code: 500 })
+  })
+
+  it('queryInfo 在网络失败时返回空对象', async () => {
+    const client = createDsmClient({ fetchImpl: async () => { throw new Error('network down') } })
+    await expect(client.queryInfo('http://nas')).resolves.toEqual({})
+  })
+
+  it('logout 吞掉非法 base 与网络错误', async () => {
+    const badBase = createDsmClient({ fetchImpl: async () => response({ success: true }) })
+    await expect(badBase.logout('not a url', { sid: 's1' })).resolves.toEqual({ ok: true })
+    const badFetch = createDsmClient({ fetchImpl: async () => { throw new Error('network down') } })
+    await expect(badFetch.logout('http://nas', { sid: 's1' })).resolves.toEqual({ ok: true })
+  })
+
+  it('createDsmClient 缺少 fetchImpl 时抛错', () => {
+    expect(() => createDsmClient({})).toThrow('createDsmClient requires fetchImpl')
   })
 })
