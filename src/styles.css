@@ -725,3 +725,5 @@ html[data-motion='reduce'] *, html[data-motion='reduce'] *::before, html[data-mo
   user-select: none;
 }
 .check-line input { accent-color: var(--accent); }
+
+.sp-label { font-size: 13px; font-weight: 700; color: var(--text2); padding: 0 4px; }
