@@ -4,6 +4,7 @@ name: Release
 # - 合并到 main 后，如果 package.json 的版本号还没有发布过（不存在对应的 v* 标签），自动构建并发布该版本
 # - 也可以手动推送标签（git tag v1.2.0 && git push origin v1.2.0），或在 Actions 页面手动运行
 # 发布说明取自 CHANGELOG.md 中该版本的段落（## x.y.z），缺少该段落时发布失败
+# 首次发布可手动运行：gh workflow run release.yml --ref main（版本号取自 package.json）
 # 发布前会先跑 lint、单元测试与端到端测试，再在 Windows 上打包安装版与便携版
 on:
   push:
