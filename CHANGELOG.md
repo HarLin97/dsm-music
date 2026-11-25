@@ -1,6 +1,8 @@
 # 更新日志
 
-## 2.0.0
+## 0.1.0
+
+> 本仓库基于 [Raduap/FN-Music-Apple](https://github.com/Raduap/FN-Music-Apple) 修改，版本号从 0.1.0 重新开始。
 
 ### 破坏性变更
 

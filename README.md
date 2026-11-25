@@ -5,6 +5,12 @@
 > [!NOTE]
 > 本项目是由独立开发者开发的**第三方** Windows 客户端，并非群晖科技官方产品，与群晖科技及 Apple Inc. 均无隶属、授权或合作关系。截图与宣传片中的曲目、专辑、艺人与封面均为演示用的虚构内容。
 
+## 来源与致谢
+
+本项目是 [Raduap/FN-Music-Apple](https://github.com/Raduap/FN-Music-Apple)（飞牛音乐 fnOS 的 Windows 桌面客户端）的 fork 修改版：保留了原项目 Apple Music 风格的界面与交互，将后端从飞牛 fnOS 音乐 API 替换为群晖 DSM Audio Station，并围绕群晖的能力重做了登录、资料库、歌词、播放列表与歌曲标签编辑等功能。
+
+感谢原作者 [Raduap](https://github.com/Raduap) 以及 FN-Music-Apple 的所有贡献者。原项目与本项目均以 MIT 许可发布，详见 [LICENSE](LICENSE)。
+
 ## 功能
 
 - **布局**：整列通高的侧边栏，右侧为导航条、内容区和底部播放栏。窗口宽度 < 980 时侧栏自动收成图标栏（Ctrl+B），< 1240 时队列面板改为浮层。
