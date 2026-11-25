@@ -6,12 +6,11 @@ import Sidebar from './components/Sidebar'
 import { PlayerBar, SidePanel, FullPlayer } from './components/Player'
 import { ContextMenu, Dialog, ErrorBoundary, ScrollCtx, Spinner, Toast } from './components/common'
 import { AppearancePanel, Wallpaper, useActiveWallpaper } from './components/Appearance'
-import { FloatingLyricsSettings } from './components/FloatingLyricsSettings'
 import * as Icon from './icons'
 import Login from './pages/Login'
 import Home from './pages/Home'
 import Search from './pages/Search'
-import { Albums, Artists, Favorites, GenreDetail, Genres, Playlists, RecentlyPlayed, Songs } from './pages/Library'
+import { Albums, Artists, GenreDetail, Genres, Playlists, Songs } from './pages/Library'
 import { AlbumDetail, ArtistDetail, PlaylistDetail } from './pages/Detail'
 
 export const RAIL_BREAKPOINT = 980 // 窗口宽度低于此值时侧边栏自动收成图标栏
@@ -36,7 +35,7 @@ function useDocumentTitle() {
   const artist = usePlayer((s) => s.queue[s.index]?.artist)
   const playing = usePlayer((s) => s.playing)
   useEffect(() => {
-    document.title = title ? `${playing ? '' : '⏸ '}${title} — ${artist}` : '飞牛音乐'
+    document.title = title ? `${playing ? '' : '⏸ '}${title} — ${artist}` : '群晖音乐'
   }, [title, artist, playing])
 }
 
@@ -59,7 +58,6 @@ function useShortcuts() {
       if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); return navigate(-1) }
       if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); return navigate(1) }
       if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); return ui.toggleSidebar() }
-      if (mod && e.key.toLowerCase() === 'l') { e.preventDefault(); return ui.togglePanel('lyrics') }
       if (mod && e.key === 'ArrowRight') { e.preventDefault(); return p.next() }
       if (mod && e.key === 'ArrowLeft') { e.preventDefault(); return p.prev() }
       if (mod && e.key === 'ArrowUp') { e.preventDefault(); return p.setVolume(p.volume + 0.05) }
@@ -162,13 +160,11 @@ function Main() {
             <Route path="/" element={<Home />} />
             <Route path="/search" element={<Search />} />
             <Route path="/recent" element={<Albums recent />} />
-            <Route path="/recent-played" element={<RecentlyPlayed />} />
             <Route path="/albums" element={<Albums />} />
             <Route path="/artists" element={<Artists />} />
             <Route path="/songs" element={<Songs />} />
             <Route path="/genres" element={<Genres />} />
             <Route path="/genre/:id" element={<GenreDetail />} />
-            <Route path="/favorites" element={<Favorites />} />
             <Route path="/playlists" element={<Playlists />} />
             <Route path="/album/:id" element={<AlbumDetail key={location.pathname} />} />
             <Route path="/artist/:id" element={<ArtistDetail key={location.pathname} />} />
@@ -205,7 +201,6 @@ function Shell() {
       <FullPlayer />
     </div>
     <AppearancePanel />
-    <FloatingLyricsSettings />
     </>
   )
 }
@@ -220,12 +215,7 @@ export default function App() {
     restore()
     const lost = () => useAuth.setState({ status: 'out' })
     window.addEventListener('dsm:auth-lost', lost)
-    useUI.getState().loadLyricsPrefs()
-    const off = window.dsm.onLyricsSettings?.(() => useUI.getState().openLyricsSettings())
-    return () => {
-      window.removeEventListener('dsm:auth-lost', lost)
-      off?.()
-    }
+    return () => window.removeEventListener('dsm:auth-lost', lost)
   }, [restore])
 
   return (
