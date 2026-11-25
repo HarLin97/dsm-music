@@ -1,0 +1,91 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Project
+
+群晖音乐 (DSM Music) is an Electron + React 19 Windows desktop client for Synology DSM Audio Station, styled after Apple Music. It talks to the DSM Web API (`/webapi/entry.cgi`, `SYNO.AudioStation.*`). No TypeScript, no bundler aliases; UI copy and code comments are Chinese.
+
+## Commands
+
+Node.js >= 22 required.
+
+```bash
+npm install          # 国内网络可设 ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/
+npm run dev          # Vite (port 5173, strict) + Electron with hot reload
+npm start            # production build, then run Electron
+npm run build        # vite build → dist/ (main, ball entries)
+npm run lint         # ESLint over everything
+npm test             # Vitest unit tests (test/**/*.test.js)
+npm run test:e2e     # vite build + node:test e2e against dev/mock-dsm.js
+npm run check        # lint + unit tests + build
+npm run dist         # electron-builder → release/ (Windows nsis + portable)
+npm run mock         # DSM Audio Station mock on :5666 (127.0.0.1:5666, demo/demo)
+npm run probe        # real-NAS probe, needs DSM_SERVER/DSM_ACCOUNT/DSM_PASSWORD
+```
+
+Single test file / single test:
+
+```bash
+npx vitest run test/synology.test.js
+npx vitest run -t "normalizeBase"
+node --test --test-concurrency=1 e2e/smoke.test.mjs   # after npm run build
+```
+
+Linux CI runs e2e under `xvfb-run -a`. The e2e test starts its own mock server and a throwaway userData dir (`DSM_USER_DATA`); useful mock env vars: `PORT`, `MOCK_REQUIRE_OTP=1` (require the two-step code `123456`), `MOCK_SHOWCASE=1` (fictional demo data for screenshots/promo). Screenshots/promo need ffmpeg/Chromium, see README.
+
+## Architecture
+
+### Process split and the credential boundary
+
+- `electron/main.js` — main process. Owns authentication, all HTTP access to the NAS, the custom windows (main, ball), tray, prefs, and the `dsm://` protocol.
+- `electron/preload.js` — the entire renderer↔main IPC surface (`window.dsm.*`). Add new privileged capabilities here and an `ipcMain` handler in main; do not widen `nodeIntegration`.
+- `src/` — renderer (ESM + JSX). It has **no direct access** to the NAS or to tokens.
+
+Every renderer request (JSON API, cover images, audio stream) goes to `dsm://srv/...`. The main process appends the `SYNO.API.Auth` session (`sid` cookie + `SynoToken` header) and forwards to `state.base` (`<server>/webapi`). This keeps credentials out of the renderer and is why the production CSP only allows `dsm:` for `connect-src`/`img-src`/`media-src` (`vite.config.mjs`). Adding a new remote origin requires touching that CSP.
+
+Auth is a Synology account + password plus an optional two-step verification code; “remember this device” stores a device token (`did`) so later logins skip the code. Sessions are encrypted with `safeStorage` (DPAPI) into `userData/session.bin`; prefs live in `userData/prefs.json`. Expiry is silently renewed in the main process (`relogin`, using the saved password or device token), deduplicated across concurrent requests; renderer-side `api.js` also retries once on session error codes and emits `dsm:auth-lost` if renewal fails.
+
+### Renderer
+
+- `src/App.jsx` — HashRouter shell, global shortcuts, nav strip, page transitions/scroll restoration, auth gate. Routes map to `src/pages/*`; every page should call `usePageTitle` so the title appears in the nav strip after scrolling, and is wrapped by `ErrorBoundary` so a page crash cannot take down the shell.
+- `src/store.js` — three zustand stores:
+  - `useUI`: toasts, context menus, dialogs, panels, theme/palette/wallpaper, motion, page title.
+  - `useAuth`: `loading | out | in`.
+  - `usePlayer`: single module-level `Audio`, queue/index, shuffle/repeat, volume, queue persistence (localStorage key prefix `dsm:`), play-position restore, MediaSession/SMTC, and broadcasting state to tray/ball windows.
+- `src/api.js` — API wrapper + DTO mappers (`mapSong`, `mapAlbum`, …). Mappers normalize DSM's shapes (duration seconds-or-ms, bitrate bps-or-kbps, uppercase codec, cover IDs only as `album:<id>` / `artist:<id>` / `song:<id>`). List endpoints fetch all pages (`limit=500`) with an optional `onPage` callback for progressive rendering.
+- `src/lib.js` — `useAsync`, cover color extraction, viewport hook, shuffling, formatting.
+- `src/components/common.jsx` — shared `Cover`, loaders/empty/error states, `PageHeader`, `Seg`, drag payload, context-menu/dialog/toast primitives.
+
+Cross-component data changes are broadcast as DOM events rather than being centralized: `dsm:playlist-changed`, `dsm:refresh`, `dsm:auth-lost`.
+
+### Covers
+
+Two layers, both worth understanding before changing image loading:
+
+- `src/covers.js` — renderer queue: one request per cover at a given size, IntersectionObserver-based near/visible priority, retries, in-memory blob URLs, smaller-size placeholders, prefetch. Main-process disk cache means most requests are local.
+- `electron/coverCache.js` — `userData/covers/`, ~400 MB LRU, 30-day revalidation, 3 concurrent NAS cover fetches, negative caching for 4xx.
+
+Cover IDs are `album:<id>`, `artist:<id>` or `song:<id>`; `coverSize()` maps requested pixels to DSM's `small / medium / large / original`.
+
+### Media and auxiliary windows
+
+- Audio streaming is proxied at `dsm://srv/webapi/entry.cgi` with `SYNO.AudioStation.Stream` + `method=stream`. It has a header timeout plus an **idle** body timeout (`streamWithIdle` in `electron/util.js`) so a dead track releases the Chromium connection pool; downstream cancel (track change) propagates upstream.
+- The ball (`electron/ball.js`, `src/ball/`) is a separate transparent always-on-top window. It never calls the API itself: the main window's `usePlayer.subscribe(broadcast)` sends state via `player:state`, and main forwards UI commands back as `player:command`. Geometry math (screen anchoring, clamping, multi-monitor layout, capsule sizing) lives in the pure CJS module `electron/ballGeometry.js` with unit tests — extend that rather than embedding calculations in the window code.
+- Tray (`electron/tray.js`) mirrors playback controls and mirrors preferences (`closeToTray`, `ballMode`).
+
+### Testing structure
+
+`test/*.test.js` are Vitest tests that import pure CJS modules (`electron/util.js`, `electron/synology.js`, `electron/dsmClient.js`, `ballGeometry.js`, `coverCache.js`, `dev/mock-dsm.js`) and pure renderer modules (`src/lib.js`, `src/api.js`). Keep new logic in such testable modules instead of burying it in React components or Electron window setup. `api.test.js` and `dsmClient.test.js` stub global `fetch`; `mock-dsm.test.js` boots the mock server on an ephemeral port.
+
+`e2e/smoke.test.mjs` launches the built app with `playwright-core`'s `_electron`, its own mock server, and `DSM_USER_DATA`, then exercises login, browsing, playback, search, tray/ball window visibility, and restart restore. New user-visible flows should get coverage there, and new API endpoints should be added to `dev/mock-dsm.js` in the same shape as the real service.
+
+## Conventions and gotchas
+
+- Module systems are split by directory and enforced by ESLint: `src/` is ESM/JSX, `electron/` and `dev/` are CommonJS, tests/scripts are ESM. Do not `import` in `electron/` or use `require` in `src/`.
+- Comments explain non-obvious *why* (protocol quirks, Windows/Electron behaviors). Maintain that style; user-facing strings are Chinese.
+- `electron/main.js` sets an ASCII-only `userAgentFallback` before `app.whenReady()` — some NAS gateways error on non-ASCII request headers. Do not remove.
+- `npm run dev` relies on Vite on exactly `localhost:5173`; production `loadFile`s from `dist/` with `base: './'`.
+- Closing the main window hides to tray on Windows by default (pref `closeToTray`); `quitting` distinguishes real exit. Single-instance lock focuses the existing window.
+- The app is Windows-first: title-bar overlay, DPAPI, NSIS/portable targets. Guard platform-specific APIs.
+- Version releases are automated: bump `package.json` **and** add a matching `## x.y.z` section to `CHANGELOG.md`. The Release workflow extracts that section, so a missing heading fails the release; `-` in the version means prerelease.

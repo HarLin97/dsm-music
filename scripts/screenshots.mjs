@@ -15,7 +15,7 @@ const PORT = '17803'
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 mkdirSync(OUT, { recursive: true })
 
-const mock = spawn(process.execPath, [join(root, 'dev/mock-server.js')], { env: { ...process.env, PORT, MOCK_SHOWCASE: '1' }, stdio: 'ignore' })
+const mock = spawn(process.execPath, [join(root, 'dev/mock-dsm.js')], { env: { ...process.env, PORT, MOCK_SHOWCASE: '1' }, stdio: 'ignore' })
 await sleep(800)
 const userData = mkdtempSync(join(tmpdir(), 'shots-'))
 writeFileSync(join(userData, 'prefs.json'), JSON.stringify({ bounds: { x: 0, y: 0, width: 1280, height: 800 }, ballMode: 'off', closeToTray: false }))
@@ -36,8 +36,8 @@ try {
 
   // 登录并预热封面缓存
   await win.getByPlaceholder(/192\.168/).fill(`127.0.0.1:${PORT}`)
-  await win.getByRole('button', { name: '使用飞牛音乐独立账号登录' }).click()
-  await win.getByPlaceholder('飞牛音乐独立账号').fill('demo')
+  await win.getByText('已连接到群晖 Audio Station').waitFor()
+  await win.getByPlaceholder('群晖账号').fill('demo')
   await win.getByPlaceholder('密码').fill('demo')
   await win.getByRole('button', { name: '登录', exact: true }).click()
   await win.getByRole('heading', { name: '主页' }).waitFor()
@@ -56,7 +56,7 @@ try {
   await sleep(1500)
   await shot('album.jpg')
 
-  // 全屏播放页：等几行歌词过去再拍
+  // 全屏播放页：等播放状态稳定再拍
   await sleep(5000)
   await win.locator('.pb-cover').click()
   await sleep(1800)

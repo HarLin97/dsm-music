@@ -20,7 +20,7 @@ const now = () => Date.now() / 1000
 rmSync(OUT, { recursive: true, force: true })
 mkdirSync(OUT, { recursive: true })
 
-const mock = spawn(process.execPath, [join(root, 'dev/mock-server.js')], { env: { ...process.env, PORT, MOCK_SHOWCASE: '1' }, stdio: 'ignore' })
+const mock = spawn(process.execPath, [join(root, 'dev/mock-dsm.js')], { env: { ...process.env, PORT, MOCK_SHOWCASE: '1' }, stdio: 'ignore' })
 await sleep(800)
 const userData = mkdtempSync(join(tmpdir(), 'promo-'))
 writeFileSync(join(userData, 'prefs.json'), JSON.stringify({ bounds: { x: 0, y: 0, width: 1280, height: 800 }, ballMode: 'off', closeToTray: false }))
@@ -103,8 +103,8 @@ async function shoot(name, fn) {
 
 // ---------- 登录并预热（让封面都进缓存，镜头里不出现加载中的骨架屏） ----------
 await win.getByPlaceholder(/192\.168/).fill(`127.0.0.1:${PORT}`)
-await win.getByRole('button', { name: '使用飞牛音乐独立账号登录' }).click()
-await win.getByPlaceholder('飞牛音乐独立账号').fill('demo')
+await win.getByText('已连接到群晖 Audio Station').waitFor()
+await win.getByPlaceholder('群晖账号').fill('demo')
 await win.getByPlaceholder('密码').fill('demo')
 await win.getByRole('button', { name: '登录', exact: true }).click()
 await win.getByRole('heading', { name: '主页' }).waitFor()
@@ -145,7 +145,7 @@ await shoot('album', async () => {
 })
 await sleep(4500)
 
-// ---------- 镜头 3：全屏播放页与歌词 ----------
+// ---------- 镜头 3：全屏播放页 ----------
 await shoot('player', async () => {
   await hold(300)
   await moveToEl(win, win.locator('.pb-cover'), 800)
@@ -225,8 +225,7 @@ const slow = (ms) => ms / RATE
   await hold(slow(900))
   await click(ball)
   await hold(slow(700))
-  await moveToEl(ball, ball.locator('.ctrl.fav'), slow(500))
-  await click(ball)
+  await moveToEl(ball, ball.locator('.ctrl').last(), slow(500))
   await hold(slow(1200))
   await moveTo(ball, 120, 104, slow(700)) // 移开：收起
   await hold(slow(1800))

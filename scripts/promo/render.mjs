@@ -28,7 +28,7 @@ const coverDir = join(build, 'covers')
 if (!existsSync(coverDir) || readdirSync(coverDir).length < 20) {
   mkdirSync(coverDir, { recursive: true })
   const PORT = '17802'
-  const mock = spawn(process.execPath, [join(root, 'dev/mock-server.js')], { env: { ...process.env, PORT, MOCK_SHOWCASE: '1' }, stdio: 'ignore' })
+  const mock = spawn(process.execPath, [join(root, 'dev/mock-dsm.js')], { env: { ...process.env, PORT, MOCK_SHOWCASE: '1' }, stdio: 'ignore' })
   await sleep(800)
   const base = `http://127.0.0.1:${PORT}/music/api/v1`
   const login = await fetch(`${base}/user/password-login`, { method: 'POST', body: JSON.stringify({ username: 'demo', password: createHash('sha256').update('demo').digest('hex') }) }).then((r) => r.json())
