@@ -1,4 +1,5 @@
-// 端到端冒烟测试：启动模拟服务器与打包后的 Electron 应用，走一遍登录、浏览、播放、喜欢、重启恢复。
+// 端到端冒烟测试：启动 DSM 模拟服务器与打包后的 Electron 应用，
+// 走一遍 OTP 登录、浏览、播放、搜索、重启恢复、封面缓存、外观、悬浮球与托盘。
 // 运行：npm run build && npm run test:e2e（Linux 无显示器时用 xvfb-run）
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
@@ -16,12 +17,16 @@ const SERVER = `127.0.0.1:${PORT}`
 const userData = mkdtempSync(join(tmpdir(), 'dsm-e2e-'))
 let mock, app, win
 
-// 主窗口、悬浮球与悬浮歌词窗口在主进程中的状态
-const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ kind: (w.webContents.getURL().includes('ball.html') ? 'ball' : w.webContents.getURL().includes('lyrics.html') ? 'lyrics' : 'main'), visible: w.isVisible() })))
+const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ kind: w.webContents.getURL().includes('ball.html') ? 'ball' : 'main', visible: w.isVisible() })))
 const mainVisible = async () => (await windows()).find((w) => w.kind === 'main')?.visible
 const ballVisible = async () => !!(await windows()).find((w) => w.kind === 'ball')?.visible
-const lyricsVisible = async () => !!(await windows()).find((w) => w.kind === 'lyrics')?.visible
-const closeMain = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('ball.html') && !w.webContents.getURL().includes('lyrics.html')).close())
+const closeMain = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('ball.html')).close())
+const until = async (fn, msg) => {
+  for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)) }
+  assert.fail(msg)
+}
+const poll = { polling: 250 }
+
 async function ballPage() {
   for (let i = 0; i < 100; i++) {
     const p = app.windows().find((w) => !w.isClosed() && w.url().includes('ball.html'))
@@ -29,18 +34,6 @@ async function ballPage() {
     await new Promise((r) => setTimeout(r, 100))
   }
   throw new Error('悬浮球窗口没有出现')
-}
-async function lyricsPage() {
-  for (let i = 0; i < 100; i++) {
-    const p = app.windows().find((w) => !w.isClosed() && w.url().includes('lyrics.html'))
-    if (p) return p
-    await new Promise((r) => setTimeout(r, 100))
-  }
-  throw new Error('悬浮歌词窗口没有出现')
-}
-const until = async (fn, msg) => {
-  for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)) }
-  assert.fail(msg)
 }
 
 async function launch() {
@@ -50,14 +43,15 @@ async function launch() {
     env: { ...process.env, NODE_ENV: 'production', DSM_USER_DATA: userData },
   })
   await app.firstWindow()
-  // 主窗口（悬浮球是另一个窗口）
-  for (let i = 0; i < 100 && !(win = app.windows().find((w) => !w.url().includes('ball.html') && !w.url().includes('lyrics.html'))); i++) await new Promise((r) => setTimeout(r, 100))
+  for (let i = 0; i < 100 && !(win = app.windows().find((w) => !w.url().includes('ball.html'))); i++) await new Promise((r) => setTimeout(r, 100))
   win.setDefaultTimeout(15000)
 }
 
 before(async () => {
-  // 写请求延迟 500ms，确保界面的乐观更新先于服务器写入完成，能稳定暴露读写竞态
-  mock = spawn(process.execPath, [join(root, 'dev/mock-server.js')], { env: { ...process.env, PORT, MOCK_WRITE_DELAY: '500' }, stdio: ['ignore', 'pipe', 'inherit'] })
+  mock = spawn(process.execPath, [join(root, 'dev/mock-dsm.js')], {
+    env: { ...process.env, PORT, MOCK_REQUIRE_OTP: '1', MOCK_OTP: '123456' },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  })
   await new Promise((resolve, reject) => {
     mock.stdout.on('data', (d) => String(d).includes('已启动') && resolve())
     mock.on('exit', (c) => reject(new Error('模拟服务器退出：' + c)))
@@ -71,13 +65,15 @@ after(async () => {
   rmSync(userData, { recursive: true, force: true })
 })
 
-test('NAS 账号登录（OAuth）', async () => {
+test('群晖账号登录（OTP + 记住设备）', async () => {
   await win.getByPlaceholder(/192\.168/).fill(SERVER)
-  await win.getByText('已找到 MOCK-NAS').waitFor()
-  const [oauth] = await Promise.all([app.waitForEvent('window'), win.getByRole('button', { name: '使用 NAS 账号登录' }).click()])
-  await oauth.getByPlaceholder('用户名').fill('admin')
-  await oauth.getByPlaceholder('密码').fill('x')
-  await oauth.getByRole('button', { name: '登录' }).click()
+  await win.getByText('已连接到群晖 Audio Station').waitFor()
+  await win.getByPlaceholder('群晖账号').fill('demo')
+  await win.getByPlaceholder('密码').fill('demo')
+  await win.getByRole('button', { name: '登录', exact: true }).click()
+  await win.getByPlaceholder('6 位验证码').waitFor()
+  await win.getByPlaceholder('6 位验证码').fill('123456')
+  await win.getByRole('button', { name: '登录', exact: true }).click()
   await win.getByRole('heading', { name: '主页' }).waitFor()
   await win.getByText('最近添加').first().waitFor()
 })
@@ -91,48 +87,14 @@ test('浏览歌曲并播放', async () => {
   const bar = win.getByRole('contentinfo', { name: '播放器' })
   await bar.locator('.pb-title').getByText(title, { exact: true }).waitFor()
   await bar.getByRole('button', { name: '暂停', exact: true }).waitFor()
-  await win.waitForFunction(() => !document.title.startsWith('⏸') && document.title !== '飞牛音乐')
+  await win.waitForFunction(() => !document.title.startsWith('⏸') && document.title !== '群晖音乐')
 })
 
-test('歌词面板显示同步歌词', async () => {
-  await win.keyboard.press('Control+L')
-  await win.locator('.sidepanel .lyrics.synced .lyric-line').first().waitFor()
-  await win.keyboard.press('Control+L')
-})
-
-test('悬浮歌词：播放栏按钮可开关浮窗', async () => {
-  const bar = win.getByRole('contentinfo', { name: '播放器' })
-  const btn = bar.getByRole('button', { name: '开启悬浮歌词' })
-  await btn.click()
-  await until(lyricsVisible, '开启后应出现悬浮歌词窗口')
-  const lp = await lyricsPage()
-  lp.setDefaultTimeout(15000)
-  await lp.locator('.lc').waitFor()
-  // 当前句 + 译文两层都应显示（默认双语歌词显示译文）
-  await lp.locator('.lmain').waitFor()
-  // 关闭
-  await bar.getByRole('button', { name: '关闭悬浮歌词' }).click()
-  await until(async () => !(await lyricsVisible()), '关闭后应销毁悬浮歌词窗口')
-})
-
-test('喜欢歌曲后出现在“喜欢的歌曲”中', async () => {
-  const bar = win.getByRole('contentinfo', { name: '播放器' })
-  const title = await bar.locator('.pb-title').innerText()
-  await bar.getByRole('button', { name: '喜欢', exact: true }).click()
-  await bar.getByRole('button', { name: '取消喜欢' }).waitFor()
-  await win.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '喜欢的歌曲' }).click()
-  await win.locator('.songlist .t1').getByText(title, { exact: true }).waitFor()
-})
-
-test('最近播放页面显示播放历史并支持移除', async () => {
-  const nav = win.getByRole('navigation', { name: '主导航' })
-  await nav.getByRole('link', { name: '最近播放' }).click()
-  await win.getByRole('heading', { name: '最近播放' }).waitFor()
-  const row = win.locator('.songlist [role="row"]').nth(1)
-  const title = await row.locator('.t1').innerText()
-  await row.click({ button: 'right' })
-  await win.getByRole('menuitem', { name: '从最近播放中移除' }).click()
-  await win.locator('.songlist .t1').getByText(title, { exact: true }).waitFor({ state: 'detached' })
+test('会话过期后使用设备令牌静默续期', async () => {
+  await fetch(`http://${SERVER}/__mock/expire`)
+  await win.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '专辑', exact: true }).click()
+  await win.getByRole('heading', { name: '专辑' }).waitFor()
+  await win.locator('.grid .card').first().waitFor()
 })
 
 test('搜索', async () => {
@@ -143,11 +105,10 @@ test('搜索', async () => {
 })
 
 test('切换页面后立刻搜索，输入不丢字；离开搜索页后清空搜索框', async () => {
-  // 回归：路由切换以 transition 提交，晚到的“清空搜索框”曾吞掉刚输入的字
   const nav = win.getByRole('navigation', { name: '主导航' })
   const input = win.locator('[data-search-input]')
   for (let i = 0; i < 6; i++) {
-    const q = i % 2 ? '林俊杰' : '陈奕迅' // 每次搜不同的词：离开上一个搜索页时，新输入不能被“清空搜索框”吞掉
+    const q = i % 2 ? '林俊杰' : '陈奕迅'
     await nav.getByRole('link', { name: i % 2 ? '歌曲' : '专辑', exact: true }).click()
     await win.keyboard.press('Control+F')
     await win.keyboard.type(q)
@@ -181,17 +142,23 @@ test('重启后保持登录并恢复播放队列与位置', async () => {
 
 test('封面磁盘缓存：重启后不再向 NAS 请求已显示过的封面', async () => {
   const mockCovers = (method = 'GET') => fetch(`http://${SERVER}/__mock/covers`, { method }).then((r) => r.json())
-  // 专辑页首屏中已显示出来的封面（coverId@尺寸）
   const openAlbums = async () => {
     await win.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '专辑', exact: true }).click()
     await win.getByRole('heading', { name: '专辑' }).waitFor()
     await win.waitForFunction(() => document.querySelectorAll('.grid .cover img.loaded').length >= 8)
     return win.evaluate(() => [...document.querySelectorAll('.grid .cover')].filter((c) => c.querySelector('img.loaded')).map((c) => c.dataset.cover))
   }
+  const toMockKey = (k) => {
+    const [coverId, px] = k.split('@')
+    const [kind, id] = coverId.split(':')
+    const method = { album: 'getalbumcover', artist: 'getartistcover', song: 'getsongcover' }[kind]
+    const size = +px <= 160 ? 'small' : +px <= 600 ? 'medium' : +px <= 1024 ? 'large' : 'original'
+    return `${method}:${id}@${size}`
+  }
 
   const shown = await openAlbums()
   const requested = await mockCovers()
-  for (const k of shown) assert.ok(requested.includes(k), `首次显示的封面应来自 NAS：${k}`)
+  for (const k of shown) assert.ok(requested.includes(toMockKey(k)), `首次显示的封面应来自 NAS：${k}`)
 
   await mockCovers('DELETE')
   await app.close()
@@ -199,10 +166,9 @@ test('封面磁盘缓存：重启后不再向 NAS 请求已显示过的封面', 
   const shownAgain = await openAlbums()
   const both = shownAgain.filter((k) => shown.includes(k))
   assert.ok(both.length >= 4, `重启后应再次显示之前的封面，实际只有 ${both.length} 张`)
-  // 重启前显示过的封面都应来自磁盘缓存；NAS 只会收到之前没显示过的封面请求
-  const refetched = (await mockCovers()).filter((k) => shown.includes(k))
+  const refetched = (await mockCovers()).filter((k) => shown.map(toMockKey).includes(k))
   assert.deepEqual(refetched, [], '已缓存的封面不应再向 NAS 请求')
-  // 恢复播放，供后面的托盘测试使用
+
   const bar = win.getByRole('contentinfo', { name: '播放器' })
   await bar.getByRole('button', { name: '播放', exact: true }).click()
   await bar.getByRole('button', { name: '暂停', exact: true }).waitFor()
@@ -215,7 +181,6 @@ test('外观：切换主题色与壁纸（含自选图片），重启后保持',
     await win.getByText('外观、主题色与壁纸…').click()
     return win.getByRole('dialog', { name: '外观' })
   }
-  // 文件对话框无法自动操作，用桩代替：选中应用图标作为壁纸
   const stubDialog = () => app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }) }, join(root, 'build/icon.png'))
 
   let panel = await openPanel()
@@ -234,14 +199,12 @@ test('外观：切换主题色与壁纸（含自选图片），重启后保持',
   await win.keyboard.press('Escape')
   await panel.waitFor({ state: 'detached' })
 
-  // 重启后主题色与自选壁纸都还在
   await app.close()
   await launch()
   await win.getByRole('contentinfo', { name: '播放器' }).waitFor()
   assert.equal(await win.evaluate(() => document.documentElement.dataset.palette), 'green')
   await until(async () => /^url\("blob:/.test((await win.locator('.wallpaper').evaluate((el) => el.style.backgroundImage).catch(() => '')) || ''), '重启后应保留自选壁纸')
 
-  // 恢复默认，并移除自选图片
   panel = await openPanel()
   await panel.getByRole('button', { name: '移除自选图片' }).click()
   await win.locator('.wallpaper').waitFor({ state: 'detached' })
@@ -249,13 +212,12 @@ test('外观：切换主题色与壁纸（含自选图片），重启后保持',
   assert.equal(await cssVar('--accent'), '#fa233b')
   await panel.getByRole('button', { name: '完成' }).click()
 
-  // 恢复播放，供后面的测试使用
   const bar = win.getByRole('contentinfo', { name: '播放器' })
   await bar.getByRole('button', { name: '播放', exact: true }).click()
   await bar.getByRole('button', { name: '暂停', exact: true }).waitFor()
 })
 
-test('悬浮球：显示当前歌曲，并能控制播放', async (t) => {
+test('悬浮球：显示当前歌曲，并能控制播放与音量', async (t) => {
   const bar = win.getByRole('contentinfo', { name: '播放器' })
   const title = await bar.locator('.pb-title').innerText()
   assert.equal(await ballVisible(), false, '默认只在主窗口隐藏时显示')
@@ -266,34 +228,27 @@ test('悬浮球：显示当前歌曲，并能控制播放', async (t) => {
   await until(ballVisible, '“始终显示”时应显示悬浮球')
   ball.setDefaultTimeout(15000)
   await ball.locator('.title').getByText(title, { exact: true }).waitFor()
+  assert.equal(await ball.locator('.sub').innerText(), (await bar.locator('.pb-sub').innerText()).split('·')[0].trim())
 
-  // 悬停展开，用面板上的按钮控制主窗口里的播放器
   await ball.locator('.orb').hover()
   await ball.locator('.stage[data-expanded]').waitFor()
-  const poll = { polling: 250 }
   await ball.getByRole('button', { name: '暂停', exact: true }).click()
   await win.waitForFunction(() => document.title.startsWith('⏸'), null, poll)
   await ball.getByRole('button', { name: '播放', exact: true }).click()
   await win.waitForFunction(() => !document.title.startsWith('⏸'), null, poll)
-
-  const favBefore = await bar.getByRole('button', { name: /喜欢/ }).getAttribute('aria-pressed')
-  await ball.locator('.ctrl.fav').click()
-  await until(async () => (await bar.getByRole('button', { name: /喜欢/ }).getAttribute('aria-pressed')) !== favBefore, '应切换“喜欢”')
 
   await ball.getByRole('button', { name: '下一首' }).click()
   await until(async () => (await bar.locator('.pb-title').innerText()) !== title, '应切到下一首')
   const next = await bar.locator('.pb-title').innerText()
   await ball.locator('.title').getByText(next, { exact: true }).waitFor()
 
-  // 滚轮调音量
-  const volume = () => win.evaluate(() => JSON.parse(localStorage.getItem('dsm:volume')) ?? 0.8) // 未调过音量时为默认值 0.8
+  const volume = () => win.evaluate(() => JSON.parse(localStorage.getItem('dsm:volume')) ?? 0.8)
   const vol = await volume()
   await ball.locator('.orb').hover()
   await ball.mouse.wheel(0, 120)
   await until(async () => (await volume()) < vol, '滚轮向下应降低音量')
   await ball.locator('.hud').waitFor()
 
-  // 恢复默认：主窗口可见时隐藏
   await win.evaluate(() => window.dsm.setPrefs({ ballMode: 'hidden' }))
   await until(async () => !(await ballVisible()), '“主窗口隐藏时显示”且主窗口可见时应隐藏悬浮球')
 })
@@ -302,31 +257,25 @@ test('关闭窗口后停留在托盘，音乐继续播放', async () => {
   const info = await win.evaluate(() => window.dsm.trayInfo())
   assert.ok(info.available, '应已创建托盘图标')
   await win.evaluate(() => window.dsm.setPrefs({ closeToTray: true }))
-  await win.waitForFunction(() => !document.title.startsWith('⏸') && document.title !== '飞牛音乐')
+  await win.waitForFunction(() => !document.title.startsWith('⏸') && document.title !== '群晖音乐')
 
   await closeMain()
   assert.equal(await mainVisible(), false, '窗口应隐藏而不是关闭')
-  // 默认“主窗口隐藏时显示”悬浮球
   await until(ballVisible, '主窗口隐藏后应显示悬浮球')
-  // 窗口隐藏后 requestAnimationFrame 不再触发，waitForFunction 必须改用定时轮询
-  const poll = { polling: 250 }
   const before = await win.evaluate(() => document.querySelector('.pb-time').textContent)
   await win.waitForFunction((t) => document.querySelector('.pb-time').textContent !== t, before, poll)
 
-  // 托盘菜单的“暂停”：主进程向渲染进程发送播放控制命令
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('ball.html') && !w.webContents.getURL().includes('lyrics.html')).webContents.send('player:command', 'toggle'))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('ball.html')).webContents.send('player:command', 'toggle'))
   await win.waitForFunction(() => document.title.startsWith('⏸'), null, poll)
 
-  // 再次启动应用（第二个实例）时调出窗口
   await app.evaluate(({ app }) => app.emit('second-instance'))
   assert.equal(await mainVisible(), true)
   await until(async () => !(await ballVisible()), '主窗口显示后应隐藏悬浮球')
 })
 
-// 回归：悬浮球隐藏再显示后（点圆球打开主窗口、再关掉主窗口），按钮和拖动都失效
+// 回归：悬浮球隐藏再显示后按钮和拖动都失效
 test('悬浮球：主窗口反复显示 / 隐藏后，悬浮球仍可控制', async () => {
   const bar = win.getByRole('contentinfo', { name: '播放器' })
-  const poll = { polling: 250 }
   const ballBounds = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => w.webContents.getURL().includes('ball.html'))?.getBounds())
   const nextOnBall = async () => {
     const ball = await ballPage()
@@ -348,10 +297,8 @@ test('悬浮球：主窗口反复显示 / 隐藏后，悬浮球仍可控制', as
     await until(ballVisible, `第 ${round + 1} 次隐藏主窗口后应显示悬浮球`)
     const before = await ballBounds()
     const ball = await nextOnBall()
-    // 点圆球打开主窗口：悬浮球随之隐藏
     await ball.locator('.orb').click()
     await until(mainVisible, '点击圆球应打开主窗口')
-    // Windows 上透明窗口隐藏再显示后鼠标转发会失效，所以悬浮球隐藏时必须销毁窗口、下次重新创建
     await until(async () => !(await windows()).some((w) => w.ball), '悬浮球隐藏时应销毁窗口')
     if (round) assert.deepEqual(lastBounds, before, '重新创建后应留在原位置')
     lastBounds = before
@@ -367,5 +314,5 @@ test('关闭“最小化到托盘”后，关闭窗口即退出', async () => {
   await win.evaluate(() => window.dsm.setPrefs({ closeToTray: false }))
   const exited = new Promise((resolve) => app.process().once('exit', resolve))
   await closeMain()
-  await exited // 悬浮球窗口不应让应用继续留在后台
+  await exited
 })
