@@ -3,7 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { Link } from 'react-router-dom'
 import { usePlayer, useUI } from '../store'
 import { fmtTime } from '../lib'
-import { Cover, useScrollEl, useSongMenu } from './common'
+import { Cover, SONG_DRAG_TYPE, songDrag, useScrollEl, useSongMenu } from './common'
 import * as Icon from '../icons'
 
 const ROW = 52
@@ -77,7 +77,7 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
     cursor.current = i
   }, [])
 
-  const picked = () => [...selRef.current].sort((a, b) => a - b).map((i) => viewRef.current[i]).filter(Boolean)
+  const picked = useCallback(() => [...selRef.current].sort((a, b) => a - b).map((i) => viewRef.current[i]).filter(Boolean), [])
 
   const onMenu = useCallback((e, i) => {
     e.preventDefault()
@@ -85,8 +85,24 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
     if (!selRef.current.has(i)) { setSel(new Set([i])); anchor.current = i; cursor.current = i }
     const songsPicked = selRef.current.has(i) ? picked() : [viewRef.current[i]]
     useUI.getState().openMenu(e.clientX, e.clientY, songMenuRef.current(songsPicked, { extra: extraRef.current ? extraRef.current(songsPicked) : [] }))
-     
-  }, [])
+
+  }, [picked])
+
+  const onDragStart = useCallback((e, i) => {
+    let list
+    if (selRef.current.has(i)) list = picked()
+    else { list = [viewRef.current[i]]; setSel(new Set([i])); anchor.current = i }
+    songDrag.songs = list
+    e.dataTransfer.effectAllowed = 'copy'
+    e.dataTransfer.setData(SONG_DRAG_TYPE, String(list.length))
+    e.dataTransfer.setData('text/plain', list.map((s) => s.title).join('\n'))
+    const g = document.createElement('div')
+    g.className = 'drag-ghost'
+    g.textContent = list.length > 1 ? `${list.length} 首歌曲` : list[0].title
+    document.body.appendChild(g)
+    e.dataTransfer.setDragImage(g, 12, 14)
+    setTimeout(() => g.remove(), 0)
+  }, [picked])
 
   const onKeyDown = (e) => {
     const n = view.length
@@ -167,6 +183,7 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
               onSelect={onSelect}
               onPlay={onPlay}
               onMenu={onMenu}
+              onDragStart={onDragStart}
             />
           )
         })}
@@ -175,7 +192,7 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
   )
 }
 
-const Row = memo(function Row({ song, index, top, variant, albumArtist, isCurrent, playing, selected, onSelect, onPlay, onMenu }) {
+const Row = memo(function Row({ song, index, top, variant, albumArtist, isCurrent, playing, selected, onSelect, onPlay, onMenu, onDragStart }) {
   const toggle = usePlayer((s) => s.toggle)
   const showArtist = variant === 'album' && albumArtist && song.artist !== albumArtist
 
@@ -198,11 +215,13 @@ const Row = memo(function Row({ song, index, top, variant, albumArtist, isCurren
       aria-rowindex={index + 1}
       aria-selected={selected}
       data-i={index}
+      draggable
       className={`song-row ${index % 2 ? 'odd' : ''} ${isCurrent ? 'current' : ''} ${selected ? 'selected' : ''} ${index < 18 ? 'enter' : ''}`}
       style={{ transform: `translateY(${top}px)`, '--i': index }}
       onClick={(e) => onSelect(index, e)}
       onDoubleClick={() => onPlay(index)}
       onContextMenu={(e) => onMenu(e, index)}
+      onDragStart={(e) => onDragStart(e, index)}
     >
       {variant === 'album' ? (
         <div className="c-num" role="gridcell">

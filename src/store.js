@@ -175,6 +175,29 @@ export const useUI = create((set, get) => ({
   async loadPlaylists() {
     try { set({ playlists: await api.playlists() }) } catch {}
   },
+  async createPlaylist(name, songs = []) {
+    try {
+      const id = await api.createPlaylist(name)
+      if (songs.length) await api.addToPlaylist(id, songs.map((s) => s.id))
+      await get().loadPlaylists()
+      get().showToast(`已创建播放列表“${name}”`)
+      return id
+    } catch (e) {
+      get().showToast('创建失败：' + e.message)
+      return ''
+    }
+  },
+  async addToPlaylist(pl, songs) {
+    if (!songs?.length) return
+    try {
+      await api.addToPlaylist(pl.id, songs.map((s) => s.id))
+      await get().loadPlaylists()
+      window.dispatchEvent(new CustomEvent('dsm:playlist-changed', { detail: pl.id }))
+      get().showToast(`已添加到“${pl.name}”`)
+    } catch (e) {
+      get().showToast('添加失败：' + e.message)
+    }
+  },
 }))
 
 // ---------- 鉴权 ----------

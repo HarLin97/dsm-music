@@ -42,6 +42,24 @@ export function AlbumCard({ album, sub, index = 0 }) {
       '-',
       { label: '播放下一首', icon: Icon.PlayNext, onClick: () => lazy((s) => usePlayer.getState().playNext(s)) },
       { label: '稍后播放', icon: Icon.PlayLater, onClick: () => lazy((s) => usePlayer.getState().addToQueue(s)) },
+      {
+        label: '添加到播放列表',
+        children: [
+          {
+            label: '新建播放列表…',
+            icon: Icon.Plus,
+            onClick: () => ui.openDialog({
+              title: '新建播放列表',
+              input: true,
+              defaultValue: album.name,
+              confirmText: '创建',
+              onConfirm: async (name) => ui.createPlaylist(name, await api.albumSongs(album.id)),
+            }),
+          },
+          ui.playlists.length ? '-' : null,
+          ...ui.playlists.map((pl) => ({ label: pl.name, onClick: () => lazy((s) => ui.addToPlaylist(pl, s)) })),
+        ],
+      },
       album.artistId && '-',
       album.artistId && { label: '前往艺人', icon: Icon.Mic, onClick: () => navigate(`/artist/${album.artistId}`) },
     ])

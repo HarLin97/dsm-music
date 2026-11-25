@@ -714,3 +714,6 @@ html[data-motion='reduce'] *, html[data-motion='reduce'] *::before, html[data-mo
 .lyrics.big .lyric-line.show-sub .lt-sub-wrap { opacity: 0.68; }
 .lyrics.big:not(.synced) .lyric-line { color: rgba(255, 255, 255, 0.85); font-size: clamp(18px, 2vw, 24px); }
 .fp-side .lyrics-empty { color: rgba(255, 255, 255, 0.55); font-size: 20px; }
+
+.drag-ghost { position: fixed; top: -200px; left: -200px; max-width: 280px; padding: 6px 12px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); }
+.song-row[draggable='true'] { cursor: grab; }

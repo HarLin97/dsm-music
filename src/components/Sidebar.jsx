@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
-import { clearCache } from '../api'
+import { api, clearCache } from '../api'
 import { useAuth, useUI } from '../store'
+import { SONG_DRAG_TYPE, songDrag } from './common'
 import { resetCovers } from '../covers'
 import * as Icon from '../icons'
 
@@ -31,6 +32,22 @@ export default function Sidebar({ rail }) {
     const searched = (new URLSearchParams(was.search).get('q') || '').trim()
     setQ((cur) => (cur.trim() === searched ? '' : cur))
   }, [location])
+
+  const ui = useUI.getState
+  const playlistMenu = (e, pl) => {
+    e.preventDefault()
+    ui().openMenu(e.clientX, e.clientY, [
+      { label: '重命名', icon: Icon.Edit, onClick: () => renamePlaylist(pl) },
+      { label: '删除播放列表', icon: Icon.Trash, danger: true, onClick: () => deletePlaylist(pl, navigate, location) },
+    ])
+  }
+  const newPlaylist = () => ui().openDialog({
+    title: '新建播放列表',
+    input: true,
+    placeholder: '播放列表名称',
+    confirmText: '创建',
+    onConfirm: (name) => ui().createPlaylist(name),
+  })
 
   const userMenu = async (e) => {
     const r = e.currentTarget.getBoundingClientRect()
@@ -115,13 +132,24 @@ export default function Sidebar({ rail }) {
         {rail ? (
           <div className="sb-divider" />
         ) : (
-          <div className="sb-section"><span>播放列表</span></div>
+          <div className="sb-section with-action">
+            <span>播放列表</span>
+            <button className="icon-btn sb-add" title="新建播放列表" aria-label="新建播放列表" onClick={newPlaylist}>
+              <Icon.Plus size={15} />
+            </button>
+          </div>
         )}
         {rail ? (
           <Item to="/playlists" icon={Icon.ListIcon} rail>全部播放列表</Item>
         ) : (
           playlists.map((pl) => (
-            <Item key={pl.id} to={`/playlist/${pl.id}`} icon={Icon.ListIcon}>
+            <Item
+              key={pl.id}
+              to={`/playlist/${pl.id}`}
+              icon={Icon.ListIcon}
+              onContextMenu={(e) => playlistMenu(e, pl)}
+              onDropSongs={(songs) => ui().addToPlaylist(pl, songs)}
+            >
               {pl.name}
             </Item>
           ))
@@ -138,7 +166,9 @@ export default function Sidebar({ rail }) {
   )
 }
 
-function Item({ to, icon: Ic, children, end, rail }) {
+function Item({ to, icon: Ic, children, end, rail, onContextMenu, onDropSongs }) {
+  const [over, setOver] = useState(false)
+  const accepts = (e) => !!onDropSongs && [...(e.dataTransfer?.types || [])].includes(SONG_DRAG_TYPE)
   return (
     <NavLink
       to={to}
@@ -146,7 +176,12 @@ function Item({ to, icon: Ic, children, end, rail }) {
       draggable={false}
       title={rail ? children : undefined}
       aria-label={rail ? children : undefined}
-      className={({ isActive }) => `sb-item ${isActive ? 'active' : ''}`}
+      className={({ isActive }) => `sb-item ${isActive ? 'active' : ''} ${over ? 'drop' : ''}`}
+      onContextMenu={onContextMenu}
+      onDragEnter={(e) => accepts(e) && (e.preventDefault(), setOver(true))}
+      onDragOver={(e) => { if (accepts(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy' } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false) }}
+      onDrop={(e) => { if (accepts(e)) { e.preventDefault(); setOver(false); onDropSongs(songDrag.songs) } }}
     >
       <Ic size={18} className="sb-icon" />
       {!rail && <span className="sb-label">{children}</span>}
@@ -170,5 +205,36 @@ async function showAbout() {
     message: `版本 ${info.version || '未知'}\nElectron ${info.electron || '-'} · Chromium ${info.chrome || '-'}\n\n适用于群晖 Audio Station 的第三方桌面客户端。`,
     confirmText: '好',
     alert: true,
+  })
+}
+
+export function renamePlaylist(pl) {
+  const ui = useUI.getState()
+  ui.openDialog({
+    title: '重命名播放列表',
+    input: true,
+    defaultValue: pl.name,
+    confirmText: '保存',
+    onConfirm: async (name) => {
+      await api.renamePlaylist(pl.id, name)
+      await ui.loadPlaylists()
+      window.dispatchEvent(new CustomEvent('dsm:playlist-changed', { detail: pl.id }))
+    },
+  })
+}
+
+export function deletePlaylist(pl, navigate, location) {
+  const ui = useUI.getState()
+  ui.openDialog({
+    title: `删除“${pl.name}”？`,
+    message: '此操作无法撤销，歌曲文件本身不会被删除。',
+    confirmText: '删除',
+    danger: true,
+    onConfirm: async () => {
+      await api.deletePlaylist(pl.id)
+      await ui.loadPlaylists()
+      if (location.pathname === `/playlist/${pl.id}`) navigate('/playlists')
+      ui.showToast('已删除播放列表')
+    },
   })
 }

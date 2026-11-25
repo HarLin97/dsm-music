@@ -104,11 +104,14 @@ export function Songs() {
 
 export function Playlists() {
   const playlists = useUI((s) => s.playlists)
+  const create = () => useUI.getState().openDialog({ title: '新建播放列表', input: true, placeholder: '播放列表名称', confirmText: '创建', onConfirm: (name) => useUI.getState().createPlaylist(name) })
   return (
     <div className="page">
-      <PageHeader title="播放列表" />
+      <PageHeader title="播放列表">
+        <button className="btn" onClick={create}><Icon.Plus size={15} /> 新建播放列表</button>
+      </PageHeader>
       {!playlists.length ? (
-        <Empty title="还没有播放列表" sub="请在群晖 Audio Station 中创建播放列表。" icon={Icon.ListIcon} />
+        <Empty title="还没有播放列表" sub="点击右上角“新建播放列表”，或在任意歌曲上点按右键选择“添加到播放列表”。" icon={Icon.ListIcon} />
       ) : (
         <div className="grid">{playlists.map((p, i) => <PlaylistCard key={p.id} index={i} playlist={p} />)}</div>
       )}

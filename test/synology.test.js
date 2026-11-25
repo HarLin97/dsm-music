@@ -92,6 +92,8 @@ describe('parseLogin / 错误码', () => {
     expect(authErrorText(406)).toBe('需要两步验证码')
     expect(authErrorText(404)).toBe('两步验证码错误')
     expect(isSessionError(119)).toBe(true)
+    expect(isSessionError(106)).toBe(true)
+    expect(isSessionError(105)).toBe(false)
     expect(isSessionError(400)).toBe(false)
   })
 })

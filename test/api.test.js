@@ -88,6 +88,43 @@ describe('歌词来源', () => {
   })
 })
 
+describe('播放列表写操作', () => {
+  it('create / rename / add / delete 使用正确方法', async () => {
+    const calls = []
+    globalThis.fetch = async (url) => {
+      const u = new URL(url)
+      calls.push(u)
+      if (u.searchParams.get('method') === 'create') return { status: 200, json: async () => ({ success: true, data: { id: 'p1' } }) }
+      return { status: 200, json: async () => ({ success: true, data: {} }) }
+    }
+    await expect(api.createPlaylist('测试')).resolves.toBe('p1')
+    await api.renamePlaylist('p1', '新名')
+    await api.addToPlaylist('p1', ['m1', 'm2'])
+    await api.deletePlaylist('p1')
+    const byMethod = Object.fromEntries(calls.map((u) => [u.searchParams.get('method'), u]))
+    expect(byMethod.create.searchParams.get('name')).toBe('测试')
+    expect(byMethod.rename.searchParams.get('new_name')).toBe('新名')
+    expect(byMethod.updatesongs.searchParams.get('songs')).toBe('m1,m2')
+    expect(byMethod.updatesongs.searchParams.get('offset')).toBe('-1')
+    expect(byMethod.delete.searchParams.get('id')).toBe('p1')
+  })
+
+  it('removeFromPlaylist 用剩余歌曲替换原列表', async () => {
+    const calls = []
+    globalThis.fetch = async (url) => {
+      const u = new URL(url)
+      calls.push(u)
+      if (u.searchParams.get('method') === 'list') return { status: 200, json: async () => ({ success: true, data: { total: 2, songs: [{ id: 'm1', title: 'a' }, { id: 'm2', title: 'b' }] } }) }
+      return { status: 200, json: async () => ({ success: true, data: {} }) }
+    }
+    await api.removeFromPlaylist('p1', ['m1'])
+    const up = calls.find((u) => u.searchParams.get('method') === 'updatesongs')
+    expect(up.searchParams.get('songs')).toBe('m2')
+    expect(up.searchParams.get('offset')).toBe('0')
+    expect(up.searchParams.get('limit')).toBe('2')
+  })
+})
+
 describe('资料库聚合', () => {
   it('从歌曲聚合专辑 / 艺人 / 流派并支持客户端搜索', async () => {
     clearCache()

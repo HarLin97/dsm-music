@@ -126,6 +126,43 @@ test('悬浮歌词：播放栏按钮可开关浮窗', async () => {
   await until(async () => !(await lyricsVisible()), '关闭后应隐藏悬浮歌词窗口')
 })
 
+test('播放列表：新建、加歌、移除、重命名、删除', async () => {
+  const nav = win.getByRole('navigation', { name: '主导航' })
+  const name = 'E2E 测试歌单'
+  await nav.getByRole('button', { name: '新建播放列表' }).click()
+  await win.getByPlaceholder('播放列表名称').fill(name)
+  await win.getByRole('button', { name: '创建', exact: true }).click()
+  await nav.getByRole('link', { name, exact: true }).waitFor()
+
+  await nav.getByRole('link', { name: '歌曲', exact: true }).click()
+  await win.getByRole('heading', { name: '歌曲' }).waitFor()
+  const first = win.getByRole('row').nth(1)
+  const title = await first.locator('.t1').innerText()
+  await first.click({ button: 'right' })
+  await win.getByRole('menuitem', { name: '添加到播放列表' }).hover()
+  await win.getByRole('menuitem', { name, exact: true }).click()
+
+  await nav.getByRole('link', { name, exact: true }).click()
+  await win.getByRole('heading', { name, exact: true }).waitFor()
+  await win.locator('.songlist .t1').getByText(title, { exact: true }).waitFor()
+
+  await win.locator('.songlist .song-row').nth(1).click({ button: 'right' })
+  await win.getByRole('menuitem', { name: '从播放列表中移除' }).click()
+  await win.locator('.songlist .t1').getByText(title, { exact: true }).waitFor({ state: 'detached' })
+
+  await nav.getByRole('link', { name, exact: true }).click({ button: 'right' })
+  await win.getByRole('menuitem', { name: '重命名' }).click()
+  await win.getByRole('dialog').getByRole('textbox').fill('E2E 测试歌单 2')
+  await win.getByRole('button', { name: '保存', exact: true }).click()
+  const renamed = nav.getByRole('link', { name: 'E2E 测试歌单 2', exact: true })
+  await renamed.waitFor()
+
+  await renamed.click({ button: 'right' })
+  await win.getByRole('menuitem', { name: '删除播放列表' }).click()
+  await win.getByRole('button', { name: '删除', exact: true }).click()
+  await renamed.waitFor({ state: 'detached' })
+})
+
 test('会话过期后使用设备令牌静默续期', async () => {
   await fetch(`http://${SERVER}/__mock/expire`)
   await win.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '专辑', exact: true }).click()

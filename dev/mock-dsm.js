@@ -306,6 +306,36 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = fa
     }
     if (api === 'SYNO.AudioStation.Genre') return json(res, page(q, data.genres, 'genres', genreJson))
     if (api === 'SYNO.AudioStation.Playlist') {
+      if (method === 'create') {
+        const p = {
+          id: 'playlist_' + Date.now(),
+          name: q.get('name') || '未命名歌单',
+          library: q.get('library') || 'shared',
+          song_ids: String(q.get('songs') || '').split(',').filter(Boolean),
+        }
+        data.playlists.push(p)
+        return json(res, ok({ id: p.id }))
+      }
+      if (method === 'delete') {
+        const i = data.playlists.findIndex((x) => x.id === q.get('id'))
+        if (i >= 0) data.playlists.splice(i, 1)
+        return json(res, ok({ errors: [] }))
+      }
+      if (method === 'rename') {
+        const p = data.playlists.find((x) => x.id === q.get('id'))
+        if (p) p.name = q.get('new_name') || q.get('name') || p.name
+        return json(res, ok({}))
+      }
+      if (method === 'updatesongs') {
+        const p = data.playlists.find((x) => x.id === q.get('id'))
+        if (!p) return json(res, fail(412))
+        const ids = String(q.get('songs') || '').split(',').filter(Boolean)
+        const offset = +q.get('offset')
+        const limit = +q.get('limit')
+        if (offset === -1) p.song_ids.push(...ids)
+        else p.song_ids = [...p.song_ids.slice(0, offset), ...ids, ...p.song_ids.slice(offset + (Number.isFinite(limit) ? limit : 0))]
+        return json(res, ok({}))
+      }
       if (method === 'getinfo') {
         const p = data.playlists.find((x) => x.id === q.get('id'))
         return json(res, p ? ok({ playlist: playlistJson(p) }) : fail(404))

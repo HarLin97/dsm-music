@@ -4,7 +4,7 @@
 // 因此资料库以 Song.list 为唯一数据源，在客户端聚合专辑 / 艺人 / 流派。
 // ID 使用 base64url 编码的名字组合，保证路由和跨页面链接稳定。
 const BASE = 'dsm://srv'
-const SESSION_CODES = new Set([105, 106, 107, 119])
+const SESSION_CODES = new Set([106, 107, 119])
 const LIMIT = 500
 const REQUEST_TIMEOUT = 20000
 const CACHE_TTL = 60_000
@@ -106,7 +106,7 @@ async function raw(api, method, { version = 1, query, timeout = REQUEST_TIMEOUT 
   url.searchParams.set('version', String(version))
   url.searchParams.set('method', method)
   for (const [k, v] of Object.entries(query || {})) {
-    if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v))
+    if (v !== undefined && v !== null && (v !== '' || k === 'songs')) url.searchParams.set(k, String(v))
   }
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeout)
@@ -145,7 +145,7 @@ async function call(api, method, opts) {
 }
 
 function errorText(code) {
-  return { 400: '账号或密码错误', 401: '账号已被停用', 402: '没有访问权限', 403: '需要两步验证码', 404: '两步验证码错误', 406: '需要两步验证码', 105: '会话已过期', 106: '会话已过期', 107: '会话已在别处登录', 119: '会话已失效' }[code] || `请求失败（${code || '未知错误'}）`
+  return { 400: '账号或密码错误', 401: '账号已被停用', 402: '没有访问权限', 403: '需要两步验证码', 404: '两步验证码错误', 405: '操作不被允许', 406: '需要两步验证码', 105: '没有权限（请检查 Audio Station 权限）', 106: '会话已过期', 107: '会话已在别处登录', 119: '会话已失效' }[code] || `请求失败（${code || '未知错误'}）`
 }
 
 const ADDITIONAL = 'song_tag,song_audio,song_rating'
@@ -332,6 +332,40 @@ export const api = {
   playlistSongs: async (id, size = 500) => listOf(await call('SYNO.AudioStation.Song', 'list', { version: 3, query: { playlist: id, library: 'shared', additional: ADDITIONAL, offset: 0, limit: size } }), 'songs', mapSong),
   playlistCover: (id) => cached('plcover:' + id, 120_000, async () =>
     (await api.playlistSongs(id, 6)).find((x) => x.coverId)?.coverId || ''),
+
+  createPlaylist: async (name) => {
+    const d = await call('SYNO.AudioStation.Playlist', 'create', { version: 3, query: { name, library: 'shared' } })
+    invalidate('playlists')
+    return str(d.id)
+  },
+  renamePlaylist: async (id, name) => {
+    await call('SYNO.AudioStation.Playlist', 'rename', { version: 3, query: { id, new_name: name } })
+    invalidate('playlists')
+  },
+  deletePlaylist: async (id) => {
+    await call('SYNO.AudioStation.Playlist', 'delete', { version: 3, query: { id } })
+    invalidate('playlists')
+    invalidate('plcover:' + id)
+  },
+  addToPlaylist: async (id, songIds) => {
+    await call('SYNO.AudioStation.Playlist', 'updatesongs', {
+      version: 3,
+      query: { id, offset: -1, limit: 0, songs: songIds.join(',') },
+    })
+    invalidate('playlists')
+    invalidate('plcover:' + id)
+  },
+  removeFromPlaylist: async (id, songIds) => {
+    const songs = await api.playlistSongs(id, 5000)
+    const drop = new Set(songIds)
+    const keep = songs.filter((s) => !drop.has(s.id)).map((s) => s.id)
+    await call('SYNO.AudioStation.Playlist', 'updatesongs', {
+      version: 3,
+      query: { id, offset: 0, limit: songs.length, songs: keep.join(',') },
+    })
+    invalidate('playlists')
+    invalidate('plcover:' + id)
+  },
 
   search: async (q) => {
     const k = String(q || '').toLowerCase().trim()

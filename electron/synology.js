@@ -76,7 +76,7 @@ const AUTH_ERRORS = {
 }
 const authErrorText = (code) => AUTH_ERRORS[code] || `登录失败（${code || '未知错误'}）`
 
-const SESSION_CODES = new Set([105, 106, 107, 119])
+const SESSION_CODES = new Set([106, 107, 119])
 const isSessionError = (code) => SESSION_CODES.has(Number(code))
 
 function withSession(url, sid) {
