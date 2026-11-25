@@ -20,7 +20,7 @@ app.userAgentFallback = `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/5
 protocol.registerSchemesAsPrivileged([
   {
     scheme: 'dsm',
-    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true, bypassCSP: true },
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, corsEnabled: true },
   },
 ])
 
@@ -246,7 +246,7 @@ const signedGet = async (url) => {
   } finally { clear() }
 }
 
-const proxyError = (e) => new Response(JSON.stringify({ success: false, error: { msg: '无法连接服务器：' + e.message } }), {
+const proxyError = (e) => new Response(JSON.stringify({ success: false, error: { msg: friendlyError(e) } }), {
   status: 502,
   headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' },
 })
@@ -272,6 +272,11 @@ function registerProxy() {
     const api = u.searchParams.get('api') || ''
     const method = u.searchParams.get('method') || ''
 
+    // 代理只服务于 Audio Station 的只读接口：会话凭据随请求转发，
+    // 不能让渲染层借它访问 DSM 其它 API 或发写请求
+    if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('method not allowed', { status: 405 })
+    if (!api.startsWith('SYNO.AudioStation.')) return new Response('forbidden', { status: 403 })
+
     if (covers && request.method === 'GET' && api === 'SYNO.AudioStation.Cover') return serveCover(u, target)
 
     const headers = new Headers()
@@ -293,6 +298,7 @@ function registerProxy() {
         const out = new Headers(upstream.headers)
         out.set('access-control-allow-origin', '*')
         out.delete('content-encoding')
+        out.delete('set-cookie')
         const stream = streamWithIdle(upstream.body, { idleMs: TIMEOUT.streamIdle, abort: (reason) => controller.abort(reason) })
         return new Response(stream, { status: upstream.status, statusText: upstream.statusText, headers: out })
       } catch (e) {
@@ -307,6 +313,7 @@ function registerProxy() {
       const out = new Headers(upstream.headers)
       out.set('access-control-allow-origin', '*')
       out.delete('content-encoding')
+      out.delete('set-cookie')
       const buf = Buffer.from(await upstream.arrayBuffer())
       return new Response(buf, { status: upstream.status, statusText: upstream.statusText, headers: out })
     } catch (e) {

@@ -6,20 +6,19 @@ const { createDsmClient } = dsmModule
 const response = (json) => ({ status: 200, text: async () => JSON.stringify(json) })
 
 describe('createDsmClient', () => {
-  it('login 解析 sid/did/synotoken', async () => {
+  it('login 解析 sid/did/synotoken，凭据走 POST body', async () => {
     const fetchImpl = vi.fn(async () => response({ success: true, data: { sid: 's1', did: 'd1', synotoken: 't1' } }))
     const client = createDsmClient({ fetchImpl })
     const r = await client.login('http://nas:5000', { account: 'demo', password: 'demo', otp: '123456' })
     expect(r).toEqual({ ok: true, sid: 's1', did: 'd1', synotoken: 't1' })
     const url = fetchImpl.mock.calls[0][0]
+    const opts = fetchImpl.mock.calls[0][1]
     expect(url).toContain('/webapi/auth.cgi')
-    expect(url).toContain('otp_code=123456')
-    // loginParams 的通用字段不能被 apiUrl 的默认值覆盖
-    expect(url).toContain('api=SYNO.API.Auth')
-    expect(url).toContain('method=login')
-    expect(url).toContain('session=AudioStation')
-    expect(url).toContain('account=demo')
-    expect(url).toContain('passwd=demo')
+    expect(url).not.toContain('passwd=')
+    expect(opts.method).toBe('POST')
+    expect(opts.headers['Content-Type']).toBe('application/x-www-form-urlencoded')
+    expect(opts.body).toContain('otp_code=123456')
+    expect(opts.body).toContain('passwd=demo')
   })
 
   it('login 失败返回错误码', async () => {

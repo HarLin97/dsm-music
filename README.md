@@ -103,7 +103,7 @@ e2e/                  端到端测试
 
 ## 说明
 
-群晖没有公开完整的 Audio Station API 文档。本项目使用的接口来自社区实现（见设计文档），并在 DSM 7 上验证。如果群晖更新后接口有变化，请调整 `electron/synology.js`、`src/api.js` 与 `dev/mock-dsm.js`。
+群晖没有公开完整的 Audio Station API 文档。本项目使用的接口来自社区实现（见设计文档），按 DSM 7 的 Web API 实现；首次连接真实 NAS 时建议先运行 `npm run probe` 核对返回结构。如果群晖更新后接口有变化，请调整 `electron/synology.js`、`src/api.js` 与 `dev/mock-dsm.js`。
 
 不支持 QuickConnect 中转，请填写 IP 或 DDNS 地址。
 

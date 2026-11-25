@@ -21,7 +21,13 @@ const call = async (api, method, version, params, sid, synotoken) => {
   return res.text()
 }
 
-const login = await fetch(apiUrl(base, 'SYNO.API.Auth', 'login', loginParams({ account, password, otp, rememberDevice: !!otp }), 6, 'auth.cgi')).then((r) => r.json())
+const p = loginParams({ account, password, otp, rememberDevice: !!otp })
+const { api, method, version, ...loginBody } = p
+const login = await fetch(apiUrl(base, api, method, {}, version, 'auth.cgi'), {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+  body: new URLSearchParams(loginBody).toString(),
+}).then((r) => r.json())
 if (!login.success) {
   console.error('登录失败：', JSON.stringify(login.error))
   process.exit(1)

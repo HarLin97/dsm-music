@@ -90,7 +90,8 @@ async function raw(api, method, { version = 1, query, timeout = REQUEST_TIMEOUT 
   }
   if (!json || json.success === false) {
     const code = json && json.error && json.error.code
-    throw new ApiError(errorText(code), code)
+    const msg = json && json.error && json.error.msg
+    throw new ApiError(msg || errorText(code), code)
   }
   return json.data || {}
 }

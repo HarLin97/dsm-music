@@ -27,11 +27,15 @@ function createDsmClient({ fetchImpl, timeout = 20000 } = {}) {
 
   return {
     async login(base, creds) {
-      // 拆出 loginParams 的通用字段，其余（含账号密码）作为查询参数传给 apiUrl，
-      // 避免 apiUrl 的默认值把这些字段悄悄覆盖掉
-      const { api, method, version, ...params } = loginParams(creds)
-      const url = apiUrl(base, api, method, params, version, 'auth.cgi')
-      const { data, status } = await json(url)
+      // 账号密码走 POST 表单体，不能出现在 URL（会进日志、代理和浏览器历史）
+      const p = loginParams(creds)
+      const { api, method, version, ...body } = p
+      const url = apiUrl(base, api, method, {}, version, 'auth.cgi')
+      const { data, status } = await json(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(body).toString(),
+      })
       if (!data) return { ok: false, code: status }
       const result = parseLogin(data)
       // 响应成功但缺 sid 时 parseLogin 拿不到错误码，退回到 HTTP 状态

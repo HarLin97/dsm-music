@@ -122,6 +122,12 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = fa
     const m = /(?:^|;\s*)id=([^;]+)/.exec(req.headers.cookie || '')
     return m ? m[1] : ''
   }
+  // 登录凭据走 POST 表单体，这里读完整个请求体再解析
+  const readForm = (req) => new Promise((resolve) => {
+    let b = ''
+    req.on('data', (c) => { b += c })
+    req.on('end', () => resolve(new URLSearchParams(b)))
+  })
   function authOk(req, q) { return sessions.has(sidOf(req, q)) }
 
   function page(q, list, key, map) {
@@ -203,20 +209,22 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = fa
 
     if (u.pathname === '/webapi/auth.cgi') {
       if (api !== 'SYNO.API.Auth') return json(res, fail(101))
-      if (method === 'logout') { sessions.delete(sidOf(req, q)); return json(res, ok({})) }
+      const form = req.method === 'POST' ? await readForm(req) : q
+      const get = (k) => form.get(k)
+      if (method === 'logout') { sessions.delete(sidOf(req, q) || get('_sid') || ''); return json(res, ok({})) }
       if (method !== 'login') return json(res, fail(101))
-      if (q.get('account') !== 'demo' || q.get('passwd') !== 'demo') return json(res, fail(400))
-      const did = q.get('device_id')
+      if (get('account') !== 'demo' || get('passwd') !== 'demo') return json(res, fail(400))
+      const did = get('device_id')
       const trusted = did && devices.has(did)
       if (requireOtp && !trusted) {
-        const code = q.get('otp_code')
+        const code = get('otp_code')
         if (!code) return json(res, fail(406))
         if (code !== otp) return json(res, fail(404))
       }
       const sid = 'sid_' + crypto.randomBytes(8).toString('hex')
       sessions.add(sid)
       const out = { sid, synotoken: 'synotoken_' + sid }
-      if (q.get('enable_device_token') === 'yes') {
+      if (get('enable_device_token') === 'yes') {
         const d = 'did_' + crypto.randomBytes(8).toString('hex')
         devices.add(d)
         out.did = d
