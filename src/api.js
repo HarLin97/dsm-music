@@ -139,6 +139,15 @@ async function fetchAll(api, method, query, mapper, key, onPage, version = 1) {
 
 const listOf = (data, key, mapper) => (data[key] || []).map(mapper)
 
+const cache = new Map()
+function cached(key, ttl, fn) {
+  const hit = cache.get(key)
+  if (hit && Date.now() - hit.t < ttl) return hit.p
+  const p = fn().catch((e) => { cache.delete(key); throw e })
+  cache.set(key, { t: Date.now(), p })
+  return p
+}
+
 // ---------- 公开接口 ----------
 export const api = {
   albums: (sort = 'name,asc', onPage) => fetchAll('SYNO.AudioStation.Album', 'list', { ...sortParams(sort), library: 'shared' }, mapAlbum, 'albums', onPage, 1),
@@ -163,12 +172,12 @@ export const api = {
     return listOf(fallback, 'songs', mapSong)
   },
 
-  artists: async () => fetchAll('SYNO.AudioStation.Artist', 'list', {}, mapArtist, 'artists', undefined, 1),
+  artists: async () => cached('artists', 60_000, () => fetchAll('SYNO.AudioStation.Artist', 'list', {}, mapArtist, 'artists', undefined, 1)),
   genres: async () => listOf(await call('SYNO.AudioStation.Genre', 'list', { version: 1, query: { offset: 0, limit: 500 } }), 'genres', mapGenre),
 
-  playlists: async () => listOf(await call('SYNO.AudioStation.Playlist', 'list', { version: 2, query: { offset: 0, limit: 200 } }), 'playlists', mapPlaylist),
+  playlists: async () => cached('playlists', 30_000, async () => listOf(await call('SYNO.AudioStation.Playlist', 'list', { version: 2, query: { offset: 0, limit: 200 } }), 'playlists', mapPlaylist)),
   playlistSongs: async (id, size = 500) => listOf(await call('SYNO.AudioStation.Song', 'list', { version: 3, query: { playlist: id, library: 'shared', additional: ADDITIONAL, offset: 0, limit: size } }), 'songs', mapSong),
-  playlistCover: async (id) => (await api.playlistSongs(id, 6)).find((x) => x.coverId)?.coverId || '',
+  playlistCover: (id) => cached('plcover:' + id, 120_000, async () => (await api.playlistSongs(id, 6)).find((x) => x.coverId)?.coverId || ''),
 
   search: async (q) => {
     const [songs, albums, artists] = await Promise.all([
@@ -210,7 +219,6 @@ export const streamUrl = (songId) => {
 }
 
 // ---------- 缓存 ----------
-const cache = new Map()
 export function invalidate(prefix = '') {
   for (const k of [...cache.keys()]) if (k.startsWith(prefix)) cache.delete(k)
 }

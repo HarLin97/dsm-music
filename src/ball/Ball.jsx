@@ -6,14 +6,14 @@
 // - 滚轮：调节音量；右键：菜单
 // - 窗口透明区域默认鼠标穿透，只有指针在胶囊上时才接收点击
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { acquireCover } from '../covers'
-import { useCoverColor } from '../lib'
+import { acquireCover, setCoverScope } from '../covers'
+import { useCoverColor, clearCoverColors } from '../lib'
 import * as Icon from '../icons'
 
 const bridge = window.ball
 const RING_R = 28
 const RING_C = 2 * Math.PI * RING_R
-const EMPTY = { title: '', artist: '', coverId: '', playing: false, loading: false, duration: 0, currentTime: 0, at: 0, volume: 1, motion: 'on' }
+const EMPTY = { title: '', artist: '', coverId: '', server: '', playing: false, loading: false, duration: 0, currentTime: 0, at: 0, volume: 1, motion: 'on' }
 
 // ---------- 演示模式：在普通浏览器里打开 ball.html?demo 预览界面（无 Electron） ----------
 const demo = bridge ? null : new URLSearchParams(location.search)
@@ -53,7 +53,10 @@ function useBallState() {
   const [state, setState] = useState(DEMO_STATE || EMPTY)
   useEffect(() => {
     if (!bridge) return
-    const off = bridge.onState((s) => setState({ ...EMPTY, ...s }))
+    const off = bridge.onState((s) => {
+      if (setCoverScope(s.server || '')) clearCoverColors()
+      setState({ ...EMPTY, ...s })
+    })
     bridge.ready()
     return off
   }, [])

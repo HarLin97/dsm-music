@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { api, streamUrl, invalidate } from './api'
-import { acquireCover, prefetchCover } from './covers'
-import { shuffled } from './lib'
+import { acquireCover, prefetchCover, setCoverScope } from './covers'
+import { shuffled, clearCoverColors } from './lib'
 import { applyMotion } from './motion'
 import { DEFAULT_WALLPAPER, applyPalette, isPalette } from './appearance'
 
@@ -115,30 +115,44 @@ export const useUI = create((set, get) => ({
 }))
 
 // ---------- 鉴权 ----------
-export const useAuth = create((set) => ({
+export const useAuth = create((set, get) => ({
   status: 'loading', // loading | out | in
   account: '',
   server: '',
   async restore() {
-    const r = await window.dsm.restore()
-    if (r.ok) {
-      set({ status: 'in', account: r.account, server: r.server })
-      useUI.getState().loadPlaylists()
-    } else set({ status: 'out' })
+    try {
+      const r = await window.dsm.restore()
+      if (r.ok) {
+        if (setCoverScope(r.server)) clearCoverColors()
+        set({ status: 'in', account: r.account, server: r.server })
+        useUI.getState().loadPlaylists()
+      } else set({ status: 'out' })
+    } catch {
+      set({ status: 'out' })
+    }
   },
   async login(form) {
-    const r = await window.dsm.login(form)
-    if (r.ok) {
-      set({ status: 'in', account: r.account, server: r.server })
-      useUI.getState().loadPlaylists()
+    try {
+      const r = await window.dsm.login(form)
+      if (r.ok) {
+        const prev = get().server
+        if (prev && r.server !== prev) usePlayer.getState().stop()
+        if (setCoverScope(r.server)) clearCoverColors()
+        set({ status: 'in', account: r.account, server: r.server })
+        useUI.getState().loadPlaylists()
+      }
+      return r
+    } catch (e) {
+      return { ok: false, error: e.message }
     }
-    return r
   },
   async logout() {
     usePlayer.getState().stop()
-    await window.dsm.logout()
+    set({ status: 'out', account: '', server: '' })
+    setCoverScope('')
+    clearCoverColors()
+    try { await window.dsm.logout() } catch {}
     invalidate('')
-    set({ status: 'out', account: '' })
   },
 }))
 
@@ -311,6 +325,8 @@ export const usePlayer = create((set, get) => ({
     audio.removeAttribute('src')
     audio.load()
     pendingSeek = 0
+    art?.release()
+    art = null
     set({ queue: [], original: [], index: -1, playing: false, currentTime: 0, duration: 0 })
     LS.set('queue', { queue: [], index: -1 })
     LS.set('position', null)
@@ -407,6 +423,7 @@ function broadcast() {
     artist: song?.artist || '',
     album: song?.album || '',
     coverId: song?.coverId || '',
+    server: useAuth.getState().server,
     playing: s.playing,
     loading: s.loading,
     duration: s.duration || song?.duration || 0,

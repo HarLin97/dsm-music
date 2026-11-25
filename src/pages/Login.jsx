@@ -37,6 +37,7 @@ export default function Login() {
 
   const submit = async (e) => {
     e?.preventDefault()
+    if (busy) return
     if (!server.trim() || !form.account.trim() || !form.password) return
     setBusy(true)
     setError('')

@@ -78,6 +78,14 @@ test('群晖账号登录（OTP + 记住设备）', async () => {
   await win.getByText('最近添加').first().waitFor()
 })
 
+test('不再提供歌词/收藏/最近播放/歌单编辑入口', async () => {
+  const nav = win.getByRole('navigation', { name: '主导航' })
+  assert.equal(await nav.getByRole('link', { name: '喜欢的歌曲' }).count(), 0)
+  assert.equal(await nav.getByRole('link', { name: '最近播放' }).count(), 0)
+  assert.equal(await win.getByRole('button', { name: '歌词' }).count(), 0)
+  assert.equal(await win.getByRole('button', { name: /喜欢/ }).count(), 0)
+})
+
 test('浏览歌曲并播放', async () => {
   await win.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '歌曲', exact: true }).click()
   await win.getByRole('heading', { name: '歌曲' }).waitFor()

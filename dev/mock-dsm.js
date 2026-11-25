@@ -1,5 +1,5 @@
 // 群晖 DSM / Audio Station 模拟服务器（开发与 e2e）
-// 启动：npm run mock:dsm  →  地址填 127.0.0.1:5666，账号 demo，密码 demo，OTP 123456（设置 MOCK_REQUIRE_OTP=1 时）
+// 启动：npm run mock  →  地址填 127.0.0.1:5666，账号 demo，密码 demo，OTP 123456（设置 MOCK_REQUIRE_OTP=1 时）
 // 调试接口：GET /__mock/covers 返回封面请求日志（DELETE 清空）；GET /__mock/expire 清空所有 sid，模拟会话过期
 // MOCK_SHOWCASE=1 使用虚构的展示数据
 const http = require('http')

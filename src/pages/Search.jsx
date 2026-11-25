@@ -14,17 +14,12 @@ export default function Search() {
   const rail = useUI((s) => s.rail)
   const location = useLocation()
   const navigate = useNavigate()
-  const [songs, setSongs] = useState([])
   const [text, setText] = useState(q)
   const inputRef = useRef(null)
   const timer = useRef(0)
 
-  const { data, loading, error } = useAsync(async () => {
-    if (!q) return null
-    const r = await api.search(q)
-    setSongs(r.songs)
-    return r
-  }, [q])
+  const { data, loading, error } = useAsync(async () => (q ? api.search(q) : null), [q])
+  const songs = data?.songs || []
 
   // 侧边栏收成图标栏时没有搜索框，页面内自带一个
   useEffect(() => { setText(q) }, [q])

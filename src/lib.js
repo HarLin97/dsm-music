@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { acquireCover } from './covers'
+import { acquireCover, getCoverScope } from './covers'
 
 // ---------- 时间 ----------
 export function fmtTime(sec) {
@@ -17,13 +17,20 @@ export function fmtTotal(sec) {
 
 // ---------- 封面主色（用于全屏播放页背景） ----------
 const colorCache = new Map()
+const colorKey = (id) => `${getCoverScope()}|${id}`
+
+export function clearCoverColors() {
+  colorCache.clear()
+}
+
 export function useCoverColor(coverId) {
-  const [color, setColor] = useState(() => colorCache.get(coverId) || [90, 90, 100])
+  const key = colorKey(coverId)
+  const [color, setColor] = useState(() => colorCache.get(key) || [90, 90, 100])
   useEffect(() => {
     if (!coverId) return
-    if (colorCache.has(coverId)) { setColor(colorCache.get(coverId)); return }
+    const k = colorKey(coverId)
+    if (colorCache.has(k)) { setColor(colorCache.get(k)); return }
     let dead = false
-    // 与界面上的封面共用缓存（播放栏已经加载过 160 尺寸，通常无需再请求）
     const cover = acquireCover(coverId, 160)
     const img = new Image()
     img.onload = () => {
@@ -37,11 +44,11 @@ export function useCoverColor(coverId) {
         for (let i = 0; i < d.length; i += 4) {
           const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2])
           const sat = mx === 0 ? 0 : (mx - mn) / mx
-          const wt = 0.15 + sat * sat * 2 // 偏向饱和度高的像素，避免灰蒙蒙
+          const wt = 0.15 + sat * sat * 2
           r += d[i] * wt; g += d[i + 1] * wt; b += d[i + 2] * wt; w += wt
         }
         const col = [Math.round(r / w), Math.round(g / w), Math.round(b / w)]
-        colorCache.set(coverId, col)
+        colorCache.set(k, col)
         if (!dead) setColor(col)
       } catch {}
     }

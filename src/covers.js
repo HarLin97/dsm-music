@@ -12,15 +12,16 @@ const MAX_ENTRIES = 600
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const sizeOf = (size) => size || Infinity // 不传尺寸 = 原图
 
-const entries = new Map() // `${id}@${size}` -> entry
+const entries = new Map() // `${scope}|${id}@${size}` -> entry
 const byId = new Map() // id -> Set<entry>，按封面查找各尺寸
 const queue = new Set()
 let active = 0
 let seq = 0
+let scope = ''
 
 /** entry: { id, size, refs, vis, seq, status: idle|queued|loading|done|fail|missing, url, subs } */
 function entryOf(id, size) {
-  const k = `${id}@${size || ''}`
+  const k = `${scope}|${id}@${size || ''}`
   let e = entries.get(k)
   if (!e) {
     entries.set(k, (e = { k, id, size, refs: 0, vis: 0, seq: 0, status: 'idle', url: '', subs: new Set() }))
@@ -35,6 +36,23 @@ function drop(e) {
   const set = byId.get(e.id)
   set?.delete(e)
   if (set && !set.size) byId.delete(e.id)
+}
+
+export const getCoverScope = () => scope
+
+export function clearCovers() {
+  for (const e of [...entries.values()]) drop(e)
+  entries.clear()
+  byId.clear()
+  queue.clear()
+}
+
+export function setCoverScope(next) {
+  next = next || ''
+  if (next === scope) return false
+  scope = next
+  clearCovers()
+  return true
 }
 
 // 内存中已加载好的、尺寸不小于 size 的同一封面（取最小的那个）
@@ -95,6 +113,12 @@ async function load(e) {
       e.url = URL.createObjectURL(blob)
       result = 'done'
     } catch {}
+  }
+  if (result === 'done' && !entries.has(e.k)) {
+    URL.revokeObjectURL(e.url)
+    e.url = ''
+    e.status = 'idle'
+    return
   }
   e.status = result
   if (result === 'done') evict()
@@ -207,7 +231,7 @@ export function useCover(ref, coverId, size) {
   // 打开全屏播放页时，过渡动画在首次渲染就截图；这里若显示骨架屏，展开动画会闪一下
   const ready = doneAtLeast(coverId, size)
   if (ready) return { status: 'done', url: ready.url, placeholder: '' }
-  const e = entries.get(`${coverId}@${size || ''}`)
+  const e = entries.get(`${scope}|${coverId}@${size || ''}`)
   return { status: e?.status === 'missing' ? 'missing' : 'idle', url: '', placeholder: doneSmaller(coverId, size)?.url || '' }
 }
 

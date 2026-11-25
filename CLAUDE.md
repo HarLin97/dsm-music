@@ -55,9 +55,9 @@ Auth is a Synology account + password plus an optional two-step verification cod
   - `usePlayer`: single module-level `Audio`, queue/index, shuffle/repeat, volume, queue persistence (localStorage key prefix `dsm:`), play-position restore, MediaSession/SMTC, and broadcasting state to tray/ball windows.
 - `src/api.js` — API wrapper + DTO mappers (`mapSong`, `mapAlbum`, …). Mappers normalize DSM's shapes (duration seconds-or-ms, bitrate bps-or-kbps, uppercase codec, cover IDs only as `album:<id>` / `artist:<id>` / `song:<id>`). List endpoints fetch all pages (`limit=500`) with an optional `onPage` callback for progressive rendering.
 - `src/lib.js` — `useAsync`, cover color extraction, viewport hook, shuffling, formatting.
-- `src/components/common.jsx` — shared `Cover`, loaders/empty/error states, `PageHeader`, `Seg`, drag payload, context-menu/dialog/toast primitives.
+- `src/components/common.jsx` — shared `Cover`, loaders/empty/error states, `PageHeader`, `Seg`, context-menu/dialog/toast primitives.
 
-Cross-component data changes are broadcast as DOM events rather than being centralized: `dsm:playlist-changed`, `dsm:refresh`, `dsm:auth-lost`.
+Cross-component data changes are broadcast as DOM events rather than being centralized: `dsm:refresh`, `dsm:auth-lost`.
 
 ### Covers
 

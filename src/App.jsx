@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { HashRouter, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { useAuth, usePlayer, useUI, restorePlayer } from './store'
-import { useViewport } from './lib'
+import { useViewport, clearCoverColors } from './lib'
+import { setCoverScope } from './covers'
 import Sidebar from './components/Sidebar'
 import { PlayerBar, SidePanel, FullPlayer } from './components/Player'
 import { ContextMenu, Dialog, ErrorBoundary, ScrollCtx, Spinner, Toast } from './components/common'
@@ -213,7 +214,12 @@ export default function App() {
 
   useEffect(() => {
     restore()
-    const lost = () => useAuth.setState({ status: 'out' })
+    const lost = () => {
+      usePlayer.getState().stop()
+      setCoverScope('')
+      clearCoverColors()
+      useAuth.setState({ status: 'out' })
+    }
     window.addEventListener('dsm:auth-lost', lost)
     return () => window.removeEventListener('dsm:auth-lost', lost)
   }, [restore])

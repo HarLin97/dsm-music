@@ -130,7 +130,7 @@ await shoot('library', async () => {
   await hold(1800)
 })
 
-// 预备：打开一张专辑并播放，等歌词快要换行
+// 预备：打开一张专辑并播放，等播放页稳定
 await win.locator('.grid .card').nth(4).click()
 await win.locator('.song-row').nth(1).waitFor()
 await sleep(1500)
