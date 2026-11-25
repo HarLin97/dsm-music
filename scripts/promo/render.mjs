@@ -1,6 +1,6 @@
 // 宣传片渲染：逐帧调用 compose.html 的 renderAt(t)，截图后送入 ffmpeg 编码为 1080p30 H.264 + AAC
 // 先运行 capture.mjs 录好素材。
-// 运行：node scripts/promo/render.mjs              → promo-build/fn-music-promo.mp4
+// 运行：node scripts/promo/render.mjs              → promo-build/dsm-music-promo.mp4
 //       node scripts/promo/render.mjs --sheet      → 每秒一帧的预览图 promo-build/sheet.png（快速检查用）
 //       node scripts/promo/render.mjs --frames=5,12 → 指定时刻的单帧 promo-build/frame-<秒>.png
 import { chromium } from 'playwright-core'
@@ -8,7 +8,10 @@ import { spawn, execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { createHash } from 'node:crypto'
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+const { apiUrl, loginParams } = require('../../electron/synology.js')
 
 const root = join(import.meta.dirname, '..', '..')
 const build = join(root, 'promo-build')
@@ -30,12 +33,14 @@ if (!existsSync(coverDir) || readdirSync(coverDir).length < 20) {
   const PORT = '17802'
   const mock = spawn(process.execPath, [join(root, 'dev/mock-dsm.js')], { env: { ...process.env, PORT, MOCK_SHOWCASE: '1' }, stdio: 'ignore' })
   await sleep(800)
-  const base = `http://127.0.0.1:${PORT}/music/api/v1`
-  const login = await fetch(`${base}/user/password-login`, { method: 'POST', body: JSON.stringify({ username: 'demo', password: createHash('sha256').update('demo').digest('hex') }) }).then((r) => r.json())
-  const headers = { cookie: `music-token=${login.data.userToken}` }
+  const base = `http://127.0.0.1:${PORT}`
+  const login = await fetch(apiUrl(base, 'SYNO.API.Auth', 'login', loginParams({ account: 'demo', password: 'demo' }), 6, 'auth.cgi')).then((r) => r.json())
+  if (!login.success) throw new Error('mock 登录失败：' + JSON.stringify(login.error))
+  const sid = login.data.sid
   for (let i = 0; i < 36; i++) {
-    const id = 'album_' + i.toString(16).padStart(8, '0')
-    writeFileSync(join(coverDir, `${id}.svg`), await fetch(`${base}/static/cover?coverId=${id}`, { headers }).then((r) => r.text()))
+    const id = `album_${i}`
+    const url = apiUrl(base, 'SYNO.AudioStation.Cover', 'getalbumcover', { id, size: 'original' }, 1) + `&_sid=${sid}`
+    writeFileSync(join(coverDir, `${id}.svg`), await fetch(url).then((r) => r.text()))
   }
   mock.kill()
 }
@@ -101,7 +106,7 @@ const music = join(build, 'music.wav')
 execFileSync(process.execPath, [join(import.meta.dirname, 'music.mjs'), music], { stdio: 'inherit' })
 
 // ---------- 逐帧渲染并编码 ----------
-const out = join(build, 'fn-music-promo.mp4')
+const out = join(build, 'dsm-music-promo.mp4')
 const ff = spawn('ffmpeg', [
   '-y', '-loglevel', 'error',
   '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-',
@@ -122,4 +127,4 @@ for (let i = 0; i < total; i++) {
 ff.stdin.end()
 await new Promise((r, j) => ff.on('close', (code) => (code === 0 ? r() : j(new Error('ffmpeg 退出码 ' + code)))))
 await browser.close()
-console.log('完成：promo-build/fn-music-promo.mp4')
+console.log('完成：promo-build/dsm-music-promo.mp4')
