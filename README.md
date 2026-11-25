@@ -13,10 +13,12 @@
 - **搜索**：侧边栏输入即搜，按艺人 / 专辑 / 歌曲分组显示结果。
 - **歌曲列表**：单击 / Ctrl 多选 / Shift 连选，↑↓ 键盘导航，右键菜单对多首歌曲操作。
 - **播放栏**：随机、循环、上一首 / 下一首、可键盘操作的进度和音量滑块、音质标识、队列管理，重启后恢复上次的队列和播放位置。
-- **全屏播放页**：封面取色动态模糊背景、播放队列、音质信息。
+- **播放列表**：新建、重命名、删除、添加歌曲、移除歌曲；支持把歌曲拖到侧边栏歌单，或在歌曲右键菜单里添加。编辑歌单需要该账号在 Audio Station 中拥有 `playlist_edit` 权限。
+- **歌词**：播放栏歌词按钮 / Ctrl+L 打开歌词面板，全屏播放页显示同步歌词，支持双语译文；独立桌面悬浮歌词窗口、样式设置和托盘入口；悬浮球显示当前歌词行。歌词优先取 NAS（`getlyrics` / NAS 歌词插件 `searchlyrics`），为空时用 LRCLIB 兜底。
+- **全屏播放页**：封面取色动态模糊背景、歌词、播放队列、音质信息。
 - **系统集成**：Windows 媒体控制（SMTC）、键盘媒体键、窗口标题显示当前歌曲。
 - **外观**：浅色 / 深色 / 跟随系统；主题色经典红、墨绿、海蓝；壁纸、模糊与界面浓度。
-- **悬浮球**：桌面迷你播放器，显示封面、歌名、艺人，支持播放控制、滚轮调音量、自由拖动与位置记忆。
+- **悬浮球**：桌面迷你播放器，显示封面、歌名、当前歌词行，支持播放控制、滚轮调音量、自由拖动与位置记忆。
 - **系统托盘**：关闭窗口后停留在托盘，音乐继续播放。
 - **登录**：群晖账号密码 + 两步验证码；可记住设备，下次免验证码。
 - **安全**：凭证经 Windows DPAPI（`safeStorage`）加密保存；`sid`/`SynoToken` 只在主进程；生产构建带 CSP；兼容 NAS 自签名证书（只对填写的 NAS 地址放行）。
@@ -25,7 +27,7 @@
 
 ### 不包含
 
-群晖没有可靠的歌词 Web API，也没有收藏/歌单写入接口，因此本客户端 **不提供** 歌词、红心/喜欢的歌曲、播放历史、歌单新建/编辑。播放列表为只读浏览与播放。
+群晖没有可靠的收藏/播放历史写入接口，因此本客户端 **不提供** 红心/喜欢的歌曲和“最近播放”。歌词在 NAS 没有插件或歌曲没有歌词时，会查询 LRCLIB（会把歌名/艺人/专辑/时长发送给 LRCLIB）。
 
 ## 快捷键
 
@@ -35,6 +37,7 @@
 | Ctrl + ← / → | 上一首 / 下一首 |
 | Ctrl + ↑ / ↓ | 音量 |
 | Ctrl + F | 搜索 |
+| Ctrl + L | 歌词面板 |
 | Ctrl + B | 收起 / 展开侧边栏 |
 | Alt + ← / → | 后退 / 前进 |
 | ↑ ↓ Home End Enter | 歌曲列表中移动 / 播放 |
@@ -89,8 +92,11 @@ DSM_SERVER=192.168.1.10:5000 DSM_ACCOUNT=demo DSM_PASSWORD=secret DSM_OTP=123456
 electron/main.js      主进程：登录、dsm:// 协议代理、窗口、托盘、封面缓存接线
 electron/synology.js  群晖纯函数：地址、URL、登录参数、错误码、会话头
 electron/dsmClient.js 群晖 API 客户端（注入 fetch）
+electron/lyricsSource.js LRCLIB 歌词兜底
+electron/lyricsWindow.js 悬浮歌词窗口
 electron/preload.js   向渲染进程暴露的 window.dsm IPC
-src/api.js            群晖 API 封装、分页与 DTO 映射
+src/api.js            群晖 API 封装、资料库聚合、歌词、播放列表与 DTO 映射
+src/lyrics.js         歌词加载/缓存、LRC 解析与双语合并
 src/store.js          播放器 / 界面 / 登录状态（zustand）
 src/components/       播放栏、侧边栏、歌曲列表、卡片、菜单、全屏播放页
 src/pages/            各页面
@@ -104,6 +110,8 @@ e2e/                  端到端测试
 ## 说明
 
 群晖没有公开完整的 Audio Station API 文档。本项目使用的接口来自社区实现（见设计文档），按 DSM 7 的 Web API 实现；首次连接真实 NAS 时建议先运行 `npm run probe` 核对返回结构。如果群晖更新后接口有变化，请调整 `electron/synology.js`、`src/api.js` 与 `dev/mock-dsm.js`。
+
+歌单写操作使用 `SYNO.AudioStation.Playlist` 的 `create` / `rename` / `delete` / `updatesongs`。如果账号没有 `playlist_edit` 权限，创建或编辑会失败；请在 Audio Station 的用户权限中开启。歌词兜底 LRCLIB 是可选的外部服务，不需要 API Key。
 
 不支持 QuickConnect 中转，请填写 IP 或 DDNS 地址。
 

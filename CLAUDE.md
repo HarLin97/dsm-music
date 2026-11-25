@@ -53,11 +53,13 @@ Auth is a Synology account + password plus an optional two-step verification cod
   - `useUI`: toasts, context menus, dialogs, panels, theme/palette/wallpaper, motion, page title.
   - `useAuth`: `loading | out | in`.
   - `usePlayer`: single module-level `Audio`, queue/index, shuffle/repeat, volume, queue persistence (localStorage key prefix `dsm:`), play-position restore, MediaSession/SMTC, and broadcasting state to tray/ball windows.
-- `src/api.js` — API wrapper + DTO mappers (`mapSong`, `mapAlbum`, …). Mappers normalize DSM's shapes (duration seconds-or-ms, bitrate bps-or-kbps, uppercase codec, cover IDs only as `album:<id>` / `artist:<id>` / `song:<id>`). List endpoints fetch all pages (`limit=500`) with an optional `onPage` callback for progressive rendering.
-- `src/lib.js` — `useAsync`, cover color extraction, viewport hook, shuffling, formatting.
+- `src/api.js` — API wrapper + DTO mappers (`mapSong`, `mapAlbum`, …). Real DSM Album/Artist lists lack stable IDs, so the library is derived from `Song.list`: songs are grouped by album/artist/genre client-side, with base64url synthetic IDs (`al_…` / `ar_…` / `gr_…`) for routes. Mappers normalize DSM's shapes (duration seconds-or-ms, bitrate bps-or-kbps, uppercase codec, cover IDs only as `song:<id>`). Also owns NAS lyrics (`getlyrics` / `searchlyrics`) and playlist CRUD (`create` / `rename` / `delete` / `updatesongs`).
+- `src/lib.js` — `useAsync`, LRC parsing, cover color extraction (server-scoped cache), viewport hook, shuffling, formatting.
+- `src/lyrics.js` — lyrics cache/load pipeline, bilingual merging, `lineAt`/`lyricFrame` for panel/full player/ball/floating window.
+- `src/lyrics/` + `electron/lyricsWindow.js` — independent transparent floating-lyrics window and its style settings.
 - `src/components/common.jsx` — shared `Cover`, loaders/empty/error states, `PageHeader`, `Seg`, context-menu/dialog/toast primitives.
 
-Cross-component data changes are broadcast as DOM events rather than being centralized: `dsm:refresh`, `dsm:auth-lost`.
+Cross-component data changes are broadcast as DOM events rather than being centralized: `dsm:refresh`, `dsm:playlist-changed`, `dsm:auth-lost`.
 
 ### Covers
 
@@ -66,17 +68,18 @@ Two layers, both worth understanding before changing image loading:
 - `src/covers.js` — renderer queue: one request per cover at a given size, IntersectionObserver-based near/visible priority, retries, in-memory blob URLs, smaller-size placeholders, prefetch. Main-process disk cache means most requests are local.
 - `electron/coverCache.js` — `userData/covers/`, ~400 MB LRU, 30-day revalidation, 3 concurrent NAS cover fetches, negative caching for 4xx.
 
-Cover IDs are `album:<id>`, `artist:<id>` or `song:<id>`; `coverSize()` maps requested pixels to DSM's `small / medium / large / original`.
+Cover IDs are `song:<id>` (real Audio Station only supports `getsongcover`; album/artist covers use their first song's cover). `coverSize()` maps requested pixels to DSM's `small / medium / large / original`.
 
 ### Media and auxiliary windows
 
 - Audio streaming is proxied at `dsm://srv/webapi/entry.cgi` with `SYNO.AudioStation.Stream` + `method=stream`. It has a header timeout plus an **idle** body timeout (`streamWithIdle` in `electron/util.js`) so a dead track releases the Chromium connection pool; downstream cancel (track change) propagates upstream.
-- The ball (`electron/ball.js`, `src/ball/`) is a separate transparent always-on-top window. It never calls the API itself: the main window's `usePlayer.subscribe(broadcast)` sends state via `player:state`, and main forwards UI commands back as `player:command`. Geometry math (screen anchoring, clamping, multi-monitor layout, capsule sizing) lives in the pure CJS module `electron/ballGeometry.js` with unit tests — extend that rather than embedding calculations in the window code.
-- Tray (`electron/tray.js`) mirrors playback controls and mirrors preferences (`closeToTray`, `ballMode`).
+- The ball (`electron/ball.js`, `src/ball/`) is a separate transparent always-on-top window. It never calls the API itself: the main window's `usePlayer.subscribe(broadcast)` sends state via `player:state` (including current lyric line), and main forwards UI commands back as `player:command`. Geometry math (screen anchoring, clamping, multi-monitor layout, capsule sizing) lives in the pure CJS module `electron/ballGeometry.js` with unit tests — extend that rather than embedding calculations in the window code.
+- Lyrics: `src/lyrics.js` loads NAS `getlyrics`, then NAS `searchlyrics`, then `window.dsm.lyricsExternal` (main-process LRCLIB proxy in `electron/lyricsSource.js`). The floating lyrics window (`electron/lyricsWindow.js`, `src/lyrics/`) receives the same `player:state`; geometry/layout is testable in `electron/lyricsGeometry.js`.
+- Tray (`electron/tray.js`) mirrors playback controls and preferences (`closeToTray`, `ballMode`, `lyricsOn`).
 
 ### Testing structure
 
-`test/*.test.js` are Vitest tests that import pure CJS modules (`electron/util.js`, `electron/synology.js`, `electron/dsmClient.js`, `ballGeometry.js`, `coverCache.js`, `dev/mock-dsm.js`) and pure renderer modules (`src/lib.js`, `src/api.js`). Keep new logic in such testable modules instead of burying it in React components or Electron window setup. `api.test.js` and `dsmClient.test.js` stub global `fetch`; `mock-dsm.test.js` boots the mock server on an ephemeral port.
+`test/*.test.js` are Vitest tests that import pure CJS modules (`electron/util.js`, `electron/synology.js`, `electron/dsmClient.js`, `electron/lyricsSource.js`, `ballGeometry.js`, `lyricsGeometry.js`, `coverCache.js`, `dev/mock-dsm.js`) and pure renderer modules (`src/lib.js`, `src/api.js`, `src/lyrics.js`). Keep new logic in such testable modules instead of burying it in React components or Electron window setup. `api.test.js`, `dsmClient.test.js` and `lyricsSource.test.js` stub global `fetch`; `mock-dsm.test.js` boots the mock server on an ephemeral port.
 
 `e2e/smoke.test.mjs` launches the built app with `playwright-core`'s `_electron`, its own mock server, and `DSM_USER_DATA`, then exercises login, browsing, playback, search, tray/ball window visibility, and restart restore. New user-visible flows should get coverage there, and new API endpoints should be added to `dev/mock-dsm.js` in the same shape as the real service.
 
