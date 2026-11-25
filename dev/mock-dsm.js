@@ -1,24 +1,28 @@
 // 群晖 DSM / Audio Station 模拟服务器（开发与 e2e）
-// 启动：npm run mock  →  地址填 127.0.0.1:5666，账号 demo，密码 demo，OTP 123456（设置 MOCK_REQUIRE_OTP=1 时）
+// 启动：npm run mock:dsm  →  地址填 127.0.0.1:5666，账号 demo，密码 demo，OTP 123456（设置 MOCK_REQUIRE_OTP=1 时）
+// 调试接口：GET /__mock/covers 返回封面请求日志（DELETE 清空）；GET /__mock/expire 清空所有 sid，模拟会话过期
+// MOCK_SHOWCASE=1 使用虚构的展示数据
 const http = require('http')
 const crypto = require('crypto')
 
 const DEFAULT_PORT = +process.env.PORT || 5666
 const DEFAULT_OTP = process.env.MOCK_OTP || '123456'
-const SHOWCASE = process.env.MOCK_SHOWCASE === '1'
-const WRITE_DELAY = +process.env.MOCK_WRITE_DELAY || 0
 
-const ARTIST_NAMES = SHOWCASE
-  ? ['北岸', '白昼航线', '苏木', '鲸落', '南风知意', '纸月亮']
-  : ['周杰伦', '林俊杰', '陈奕迅', '邓紫棋', '五月天', '李荣浩']
-const WORDS = SHOWCASE
-  ? ['晚风邮差', '海边的信', '夏夜漫游', '一万光年', '旧城往事', '山间来信', '慢一点', '月光航线', '落日飞行', '人海', '晴朗', '城市边缘']
-  : ['夜曲', '晴天', '稻香', '七里香', '星空', '海阔天空', '光年之外', '浮夸', '十年', '后来', '告白气球', '最长的电影']
 const GENRES = ['流行', '摇滚', '民谣', 'R&B', '电子', '古典']
 const hash = (s) => [...String(s)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)
+const idSuffix = (id) => {
+  const m = /(\d+)$/.exec(String(id))
+  return m ? +m[1] : 0
+}
 
-function buildData() {
-  const artists = ARTIST_NAMES.map((name, i) => ({ id: `artist_${i}`, name, cover: `artist_${i}` }))
+function buildData(showcase) {
+  const artistNames = showcase
+    ? ['北岸', '白昼航线', '苏木', '鲸落', '南风知意', '纸月亮']
+    : ['周杰伦', '林俊杰', '陈奕迅', '邓紫棋', '五月天', '李荣浩']
+  const words = showcase
+    ? ['晚风邮差', '海边的信', '夏夜漫游', '一万光年', '旧城往事', '山间来信', '慢一点', '月光航线', '落日飞行', '人海', '晴朗', '城市边缘']
+    : ['夜曲', '晴天', '稻香', '七里香', '星空', '海阔天空', '光年之外', '浮夸', '十年', '后来', '告白气球', '最长的电影']
+  const artists = artistNames.map((name, i) => ({ id: `artist_${i}`, name, cover: `artist_${i}` }))
   const albums = []
   const tracks = []
   let n = 0
@@ -27,7 +31,7 @@ function buildData() {
     for (let k = 0; k < count; k++) {
       const album = {
         id: `album_${albums.length}`,
-        name: WORDS[(ai * 3 + k * 5) % WORDS.length] + (k ? ' ' + (k + 1) : ''),
+        name: words[(ai * 3 + k * 5) % words.length] + (k ? ' ' + (k + 1) : ''),
         artist: ar.name,
         artist_id: ar.id,
         year: 2005 + ((ai + k * 3) % 19),
@@ -36,7 +40,7 @@ function buildData() {
       albums.push(album)
       const tc = 8 + ((ai + k) % 5)
       for (let t = 0; t < tc; t++) {
-        const title = WORDS[(ai * 7 + k * 3 + t * 11) % WORDS.length] + (t >= 6 ? ' (Live)' : '')
+        const title = words[(ai * 7 + k * 3 + t * 11) % words.length] + (t >= 6 ? ' (Live)' : '')
         tracks.push({
           id: `music_${n++}`,
           title,
@@ -62,8 +66,8 @@ function buildData() {
   })
   const genres = GENRES.map((name, i) => ({ id: `genre_${i}`, name, song_count: tracks.filter((t) => t.genre === name).length }))
   const playlists = [
-    { id: 'playlist_1', name: SHOWCASE ? '周末的清晨' : '通勤路上', song_ids: tracks.slice(0, 12).map((t) => t.id), library: 'shared' },
-    { id: 'playlist_2', name: SHOWCASE ? '深夜的公路' : '深夜单曲循环', song_ids: tracks.slice(30, 40).map((t) => t.id), library: 'shared' },
+    { id: 'playlist_1', name: showcase ? '周末的清晨' : '通勤路上', song_ids: tracks.slice(0, 12).map((t) => t.id), library: 'shared' },
+    { id: 'playlist_2', name: showcase ? '深夜的公路' : '深夜单曲循环', song_ids: tracks.slice(30, 40).map((t) => t.id), library: 'shared' },
   ]
   return { artists, albums, tracks, genres, playlists }
 }
@@ -76,8 +80,8 @@ function showcaseCover(id) {
 <rect width="600" height="600" fill="url(#g)"/><circle cx="${150 + r('x') * 300}" cy="${180 + r('y') * 240}" r="${90 + r('s') * 90}" fill="hsl(${(h + 180) % 360},90%,70%)" opacity=".55"/></svg>`
 }
 
-function cover(id) {
-  if (SHOWCASE) return showcaseCover(id)
+function cover(id, showcase) {
+  if (showcase) return showcaseCover(id)
   const h = hash(id) % 360
   const label = String(id).startsWith('artist_') ? '♪' : String(id).split('_').pop()
   return `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
@@ -102,8 +106,8 @@ function wav(track) {
   return buf
 }
 
-function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = SHOWCASE, writeDelay = WRITE_DELAY } = {}) {
-  const data = buildData()
+function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = false } = {}) {
+  const data = buildData(showcase)
   const sessions = new Set()
   const devices = new Set()
   const coverLog = []
@@ -124,6 +128,11 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = SH
     const offset = Math.max(0, +q.get('offset') || 0)
     const limit = Math.max(1, Math.min(1000, +q.get('limit') || 500))
     return ok({ offset, total: list.length, [key]: list.slice(offset, offset + limit).map(map) })
+  }
+
+  function sendRangeError(res, length) {
+    res.writeHead(416, { 'content-range': `bytes */${length}`, 'accept-ranges': 'bytes' })
+    res.end()
   }
 
   const songJson = (t) => ({
@@ -159,7 +168,7 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = SH
     if (keyword) out = out.filter((t) => (t.title + t.artist + t.album).toLowerCase().includes(keyword))
     const sortBy = q.get('sort_by')
     if (sortBy === 'name' || sortBy === 'title') out = [...out].sort((a, b) => a.title.localeCompare(b.title, 'zh-CN'))
-    if (sortBy === 'time') out = [...out].sort((a, b) => b.id.localeCompare(a.id))
+    if (sortBy === 'time') out = [...out].sort((a, b) => idSuffix(b.id) - idSuffix(a.id))
     if (q.get('sort_direction') === 'DESC') out = [...out].reverse()
     return out
   }
@@ -216,13 +225,12 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = SH
     }
 
     if (!authOk(req, q)) return json(res, fail(119))
-    if (req.method === 'POST' && writeDelay) await new Promise((r) => setTimeout(r, writeDelay))
 
     if (api === 'SYNO.AudioStation.Cover') {
       const id = q.get('id') || ''
       coverLog.push(`${method}:${id}@${q.get('size') || ''}`)
       res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' })
-      return res.end(cover(id))
+      return res.end(cover(id, showcase))
     }
 
     if (api === 'SYNO.AudioStation.Stream' && method === 'stream') {
@@ -230,9 +238,20 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = SH
       if (!t) return json(res, fail(404), 404)
       if (!wavCache.has(t.id)) wavCache.set(t.id, wav(t))
       const buf = wavCache.get(t.id)
-      const m = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '')
-      if (m) {
-        const s = m[1] ? +m[1] : 0, e = m[2] ? Math.min(+m[2], buf.length - 1) : buf.length - 1
+      const range = /^bytes=(\d*)-(\d*)$/.exec((req.headers.range || '').trim())
+      if (range) {
+        const rawStart = range[1], rawEnd = range[2]
+        if (rawStart === '' && rawEnd === '') return sendRangeError(res, buf.length)
+        if (rawStart === '') {
+          const suffix = +rawEnd
+          if (suffix <= 0) return sendRangeError(res, buf.length)
+          const s = Math.max(0, buf.length - suffix)
+          res.writeHead(206, { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'content-range': `bytes ${s}-${buf.length - 1}/${buf.length}`, 'content-length': buf.length - s })
+          return res.end(buf.subarray(s))
+        }
+        const s = Math.min(+rawStart, buf.length)
+        const e = rawEnd === '' ? buf.length - 1 : Math.min(+rawEnd, buf.length - 1)
+        if (s > e) return sendRangeError(res, buf.length)
         res.writeHead(206, { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'content-range': `bytes ${s}-${e}/${buf.length}`, 'content-length': e - s + 1 })
         return res.end(buf.subarray(s, e + 1))
       }
@@ -257,7 +276,7 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = SH
       if (q.get('keyword')) { const k = q.get('keyword').toLowerCase(); list = list.filter((a) => (a.name + a.artist).toLowerCase().includes(k)) }
       const sortBy = q.get('sort_by')
       if (sortBy === 'name') list = [...list].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
-      if (sortBy === 'time') list = [...list].sort((a, b) => b.id.localeCompare(a.id))
+      if (sortBy === 'time') list = [...list].sort((a, b) => idSuffix(b.id) - idSuffix(a.id))
       if (q.get('sort_direction') === 'DESC') list = [...list].reverse()
       return json(res, page(q, list, 'albums', albumJson))
     }
@@ -281,7 +300,19 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = SH
   return {
     server,
     start(port = DEFAULT_PORT) {
-      return new Promise((resolve) => server.listen(port, () => resolve(server.address().port)))
+      return new Promise((resolve, reject) => {
+        const onError = (err) => reject(err)
+        server.once('error', onError)
+        try {
+          server.listen(port, () => {
+            server.off('error', onError)
+            resolve(server.address().port)
+          })
+        } catch (err) {
+          server.off('error', onError)
+          reject(err)
+        }
+      })
     },
     close() {
       return new Promise((resolve) => server.close(() => resolve()))
@@ -289,10 +320,16 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = SH
   }
 }
 
-const singleton = createMockServer({ requireOtp: process.env.MOCK_REQUIRE_OTP === '1' })
 if (require.main === module) {
+  const singleton = createMockServer({
+    requireOtp: process.env.MOCK_REQUIRE_OTP === '1',
+    showcase: process.env.MOCK_SHOWCASE === '1',
+  })
   singleton.start(DEFAULT_PORT).then(() => {
     console.log(`群晖音乐 mock 服务已启动  http://127.0.0.1:${DEFAULT_PORT}   账号 demo / 密码 demo${process.env.MOCK_REQUIRE_OTP === '1' ? ' / OTP 123456' : ''}`)
+  }).catch((err) => {
+    console.error('群晖音乐 mock 服务启动失败：', err.message)
+    process.exitCode = 1
   })
 }
 
