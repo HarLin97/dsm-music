@@ -1,7 +1,6 @@
 import { create } from 'zustand'
 import { api, streamUrl, invalidate } from './api'
 import { acquireCover, prefetchCover } from './covers'
-import { hasNextLyric, hasTranslation, lyricFrame, loadLyrics } from './lyrics'
 import { shuffled } from './lib'
 import { applyMotion } from './motion'
 import { DEFAULT_WALLPAPER, applyPalette, isPalette } from './appearance'
@@ -14,21 +13,7 @@ const LS = {
 // ---------- 单例 audio ----------
 const audio = new Audio()
 audio.preload = 'auto'
-// 尚未加载音频（启动后恢复的队列）时记下的起始位置，真正开始播放时再跳转过去
 let pendingSeek = 0
-
-// 尚未完成的“喜欢”写请求。界面会先乐观更新，“喜欢的歌曲”页面读取列表前要等这些请求完成，否则会读到旧数据
-const favoriteWrites = new Set()
-
-// 当前这次播放是否已上报过 track_play。切歌 / 重播时由 _load 重置，避免缓冲反复触发
-// playing 事件时重复上报；上报走官方 event/report，fnmusic-ext 插件据此写在线播放历史。
-let reportedPlayId = ''
-function trackFavorite(p) {
-  favoriteWrites.add(p)
-  p.catch(() => {}).finally(() => favoriteWrites.delete(p))
-  return p
-}
-export const favoritesSettled = () => Promise.allSettled([...favoriteWrites])
 
 // 整理菜单项：去掉假值，合并连续分隔线，去掉首尾分隔线（子菜单同理）
 function tidyMenu(items) {
@@ -54,14 +39,8 @@ export const useUI = create((set, get) => ({
   wallpaper: { ...DEFAULT_WALLPAPER, ...LS.get('wallpaper', {}) },
   wallpaperUrl: '', // 自选图片的 blob URL（图片本身存在主进程的 userData 里）
   appearanceOpen: false,
-  lyricsSettingsOpen: false,
-  floatingLyrics: false, // 悬浮歌词窗口是否开启（真实状态以主进程 prefs 为准）
-  lyricsStyle: {}, // 悬浮歌词样式（主进程 prefs.lyricsStyle）
-  lyricsStyleSeq: 0, // 丢弃过期样式写入响应，避免快速拖动滑块时旧值覆盖新值
-  lyricsBackgroundUrl: '', // 悬浮歌词自定义背景的 blob URL（图片本身存在主进程 userData 里）
   motion: LS.get('motion', 'on'),
   sidebarCollapsed: LS.get('sbCollapsed', false),
-  translation: LS.get('translation', true), // 双语歌词是否显示译文
   pageTitle: '', // 当前页面标题，滚动后显示在顶部导航条里
   scrolled: false,
 
@@ -77,7 +56,6 @@ export const useUI = create((set, get) => ({
   togglePanel: (p) => set((s) => ({ panel: s.panel === p ? null : p })),
   closePanel: () => set({ panel: null }),
   toggleSidebar: () => set((s) => { LS.set('sbCollapsed', !s.sidebarCollapsed); return { sidebarCollapsed: !s.sidebarCollapsed } }),
-  toggleTranslation: () => set((s) => { LS.set('translation', !s.translation); return { translation: !s.translation } }),
   setPageTitle: (pageTitle) => set({ pageTitle }),
   setScrolled: (scrolled) => set((s) => (s.scrolled === scrolled ? s : { scrolled })),
   setFullPlayer: (v) => set({ fullPlayer: v }),
@@ -130,112 +108,28 @@ export const useUI = create((set, get) => ({
   },
   openAppearance: () => set({ appearanceOpen: true }),
   closeAppearance: () => set({ appearanceOpen: false }),
-  openLyricsSettings: () => set({ lyricsSettingsOpen: true }),
-  closeLyricsSettings: () => set({ lyricsSettingsOpen: false }),
-  async loadLyricsPrefs() {
-    const r = await window.dsm.lyricsGet?.().catch(() => null)
-    if (!r) return
-    set({ floatingLyrics: !!r.on, lyricsStyle: r.style || {} })
-    get().loadLyricsBackground()
-  },
-  async loadLyricsBackground() {
-    const r = await window.dsm.getLyricsBackground?.().catch(() => null)
-    const old = get().lyricsBackgroundUrl
-    if (!r?.data) {
-      if (old) URL.revokeObjectURL(old)
-      set({ lyricsBackgroundUrl: '' })
-      if (get().lyricsStyle?.customImage) get().setLyricsStyle({ customImage: false })
-      return
-    }
-    const next = URL.createObjectURL(new Blob([r.data], { type: r.type }))
-    set({ lyricsBackgroundUrl: next })
-    if (old) URL.revokeObjectURL(old)
-  },
-  async chooseLyricsBackground() {
-    const r = await window.dsm.chooseLyricsBackground?.()
-    if (r?.cancelled) return false
-    if (!r?.ok) { get().showToast(r?.error || '无法使用这张图片'); return false }
-    await get().loadLyricsBackground()
-    return true
-  },
-  async removeLyricsBackground() {
-    await window.dsm.clearLyricsBackground?.()
-    const old = get().lyricsBackgroundUrl
-    if (old) URL.revokeObjectURL(old)
-    set({ lyricsBackgroundUrl: '' })
-  },
-  async setFloatingLyrics(on) {
-    set({ floatingLyrics: !!on })
-    const v = await window.dsm.lyricsSetOn?.(!!on).catch(() => !!on)
-    set({ floatingLyrics: !!v })
-  },
-  async setLyricsStyle(patch) {
-    const lyricsStyle = { ...get().lyricsStyle, ...patch }
-    set({ lyricsStyle })
-    const seq = (get().lyricsStyleSeq || 0) + 1
-    set({ lyricsStyleSeq: seq })
-    const saved = await window.dsm.lyricsSetStyle?.(patch).catch(() => lyricsStyle)
-    if (get().lyricsStyleSeq !== seq) return
-    set({ lyricsStyle: saved || lyricsStyle })
-  },
-  async resetLyricsStyle() {
-    const seq = (get().lyricsStyleSeq || 0) + 1
-    set({ lyricsStyle: {}, lyricsStyleSeq: seq })
-    const saved = await window.dsm.lyricsResetStyle?.().catch(() => ({}))
-    if (get().lyricsStyleSeq !== seq) return
-    set({ lyricsStyle: saved || {} })
-  },
 
   async loadPlaylists() {
     try { set({ playlists: await api.playlists() }) } catch {}
-  },
-  async createPlaylist(name, songs = []) {
-    await api.createPlaylist(name)
-    invalidate('playlists')
-    await get().loadPlaylists()
-    if (songs.length) {
-      const pl = get().playlists.find((p) => p.name === name)
-      if (pl) await api.addToPlaylist(pl.id, songs.map((s) => s.id))
-      invalidate('playlists')
-      await get().loadPlaylists()
-    }
-    get().showToast(`已创建播放列表“${name}”`)
-  },
-  async favoriteSongs(songs) {
-    const todo = songs.filter((s) => !s.favorite)
-    if (!todo.length) return get().showToast('已在“喜欢的歌曲”中')
-    try {
-      await Promise.all(todo.map((s) => trackFavorite(api.setFavorite(s.id, true))))
-      todo.forEach((s) => window.dispatchEvent(new CustomEvent('dsm:favorite-changed', { detail: { id: s.id, favorite: true } })))
-      get().showToast(`已将 ${todo.length} 首歌曲添加到“喜欢的歌曲”`)
-    } catch (e) { get().showToast('操作失败：' + e.message) }
-  },
-  async addToPlaylist(pl, songs) {
-    try {
-      await api.addToPlaylist(pl.id, songs.map((s) => s.id))
-      get().showToast(`已添加到“${pl.name}”`)
-      get().loadPlaylists()
-      window.dispatchEvent(new CustomEvent('dsm:playlist-changed', { detail: pl.id }))
-    } catch (e) { get().showToast('添加失败：' + e.message) }
   },
 }))
 
 // ---------- 鉴权 ----------
 export const useAuth = create((set) => ({
   status: 'loading', // loading | out | in
-  username: '',
+  account: '',
   server: '',
   async restore() {
     const r = await window.dsm.restore()
     if (r.ok) {
-      set({ status: 'in', username: r.username, server: r.server })
+      set({ status: 'in', account: r.account, server: r.server })
       useUI.getState().loadPlaylists()
     } else set({ status: 'out' })
   },
   async login(form) {
     const r = await window.dsm.login(form)
     if (r.ok) {
-      set({ status: 'in', username: r.username, server: r.server })
+      set({ status: 'in', account: r.account, server: r.server })
       useUI.getState().loadPlaylists()
     }
     return r
@@ -244,7 +138,7 @@ export const useAuth = create((set) => ({
     usePlayer.getState().stop()
     await window.dsm.logout()
     invalidate('')
-    set({ status: 'out', username: '' })
+    set({ status: 'out', account: '' })
   },
 }))
 
@@ -271,7 +165,6 @@ export const usePlayer = create((set, get) => ({
 
   _load(song, autoplay = true, start = 0) {
     pendingSeek = 0
-    reportedPlayId = '' // 新的一首：首次真正出声时再上报播放
     audio.src = streamUrl(song.id)
     audio.currentTime = 0
     if (start > 0) {
@@ -413,23 +306,6 @@ export const usePlayer = create((set, get) => ({
     set({ repeat: r })
   },
 
-  async toggleFavorite(song) {
-    const on = !song.favorite
-    const patch = (list) => list.map((s) => (s.id === song.id ? { ...s, favorite: on } : s))
-    set({ queue: patch(get().queue), original: patch(get().original) })
-    const req = trackFavorite(api.setFavorite(song.id, on))
-    window.dispatchEvent(new CustomEvent('dsm:favorite-changed', { detail: { id: song.id, favorite: on } }))
-    try {
-      await req
-      useUI.getState().showToast(on ? '已添加到“喜欢的歌曲”' : '已从“喜欢的歌曲”移除')
-    } catch (e) {
-      const undo = (list) => list.map((s) => (s.id === song.id ? { ...s, favorite: !on } : s))
-      set({ queue: undo(get().queue), original: undo(get().original) })
-      window.dispatchEvent(new CustomEvent('dsm:favorite-changed', { detail: { id: song.id, favorite: !on } }))
-      useUI.getState().showToast('操作失败：' + e.message)
-    }
-  },
-
   stop() {
     audio.pause()
     audio.removeAttribute('src')
@@ -460,11 +336,6 @@ audio.addEventListener('play', () => usePlayer.setState({ playing: true }))
 audio.addEventListener('pause', () => usePlayer.setState({ playing: false }))
 audio.addEventListener('playing', () => {
   usePlayer.setState({ loading: false, playing: true })
-  const song = usePlayer.getState().queue[usePlayer.getState().index]
-  if (song && song.id && song.id !== reportedPlayId) {
-    reportedPlayId = song.id
-    api.reportPlay(song, Date.now()).catch(() => {}) // 历史上报失败不影响播放
-  }
 })
 audio.addEventListener('waiting', () => usePlayer.setState({ loading: true }))
 audio.addEventListener('ended', () => usePlayer.getState().next(true))
@@ -526,52 +397,20 @@ if ('mediaSession' in navigator) {
   h('seekto', (d) => usePlayer.getState().seek(d.seekTime))
 }
 // ---------- 托盘与悬浮球：同步播放状态，并接收它们发来的播放控制 ----------
-// 歌曲、播放状态、歌词行等变化时立即发送；进度只在跳转或每秒同步一次，悬浮球自己按时间推算进度
-let lyricFor = ''
-let lyricLines = []
-let lyricsReady = true
 let lastKey = ''
 let lastSync = { at: 0, time: 0, playing: false }
 function broadcast() {
   const s = usePlayer.getState()
   const song = s.queue[s.index]
-  if ((song?.id || '') !== lyricFor) {
-    lyricFor = song?.id || ''
-    lyricLines = []
-    lyricsReady = !song
-    if (song) {
-      const id = song.id
-      loadLyrics(id).then((lines) => {
-        if (lyricFor === id) {
-          lyricLines = lines
-          lyricsReady = true
-          broadcast()
-        }
-      })
-    }
-  }
-  const frame = lyricFrame(lyricLines, s.currentTime + 0.25)
   const state = {
     title: song?.title || '',
     artist: song?.artist || '',
     album: song?.album || '',
     coverId: song?.coverId || '',
-    favorite: !!song?.favorite,
     playing: s.playing,
     loading: s.loading,
     duration: s.duration || song?.duration || 0,
     volume: s.muted ? 0 : s.volume,
-    lyric: frame.lyric,
-    lyricsReady,
-    hasLyrics: lyricLines.length > 0,
-    hasTranslation: hasTranslation(lyricLines),
-    hasNext: hasNextLyric(lyricLines),
-    lyricIndex: frame.index,
-    lyricTrans: frame.lyricTrans,
-    nextLyric: frame.nextLyric,
-    nextLyricTrans: frame.nextLyricTrans,
-    nextNextLyric: frame.nextNextLyric,
-    nextNextLyricTrans: frame.nextNextLyricTrans,
     motion: useUI.getState().motion,
     palette: useUI.getState().palette,
   }
@@ -589,16 +428,11 @@ useUI.subscribe((s, prev) => { if (s.motion !== prev.motion || s.palette !== pre
 
 window.dsm?.onPlayerCommand?.((cmd, arg) => {
   const p = usePlayer.getState()
-  const song = p.queue[p.index]
   if (cmd === 'toggle') p.toggle()
   else if (cmd === 'next') p.next()
   else if (cmd === 'prev') p.prev()
-  else if (cmd === 'favorite' && song) p.toggleFavorite(song)
   else if (cmd === 'volume' && Number.isFinite(arg)) p.setVolume((p.muted ? 0 : p.volume) + arg)
 })
-
-// 悬浮歌词可能在浮窗 X 按钮 / 托盘 / 右键菜单里被开关，主进程广播后同步播放栏按钮状态
-window.dsm?.onLyricsOnChanged?.((on) => useUI.setState({ floatingLyrics: !!on }))
 
 audio.addEventListener('play', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing' })
 audio.addEventListener('pause', () => { if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused' })
