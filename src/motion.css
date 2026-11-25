@@ -147,7 +147,7 @@
 .eq i { transition: height 0.2s; }
 
 /* ---------- 右侧面板 ---------- */
-.sidepanel .queue { animation: panel-fade 0.4s var(--ease-out) backwards; }
+.sidepanel .lyrics, .sidepanel .queue { animation: panel-fade 0.4s var(--ease-out) backwards; }
 @keyframes panel-fade { from { opacity: 0; transform: translate3d(12px, 0, 0); } }
 .queue.enter .queue-item { animation: rise 0.45s var(--ease-out) backwards; animation-delay: calc(min(var(--i, 0), 12) * 24ms); }
 .queue-item { transition: background 0.15s; }
@@ -203,3 +203,6 @@ html.vt-new-bar .pb-cover { view-transition-name: np-art; }
 html[data-motion='reduce'] .page, html[data-motion='reduce'] .card, html[data-motion='reduce'] .genre-tile,
 html[data-motion='reduce'] .app, html[data-motion='reduce'] .state-box, html[data-motion='reduce'] .login-card,
 html[data-motion='reduce'] .dialog, html[data-motion='reduce'] .menu { animation: none !important; }
+
+/* ---------- 歌词：更柔和的聚焦移动 ---------- */
+.lyric-line { transition: color 0.45s var(--ease-out), transform 0.55s var(--spring), filter 0.45s var(--ease-out), background 0.15s; }

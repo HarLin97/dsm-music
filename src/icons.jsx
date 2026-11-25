@@ -35,6 +35,9 @@ export const Clock = (p) => <I {...p}><circle cx="12" cy="12" r="8.5" /><path d=
 export const Mic = (p) => <I {...p}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3" /></I>
 export const AlbumIcon = (p) => <I {...p}><rect x="3.5" y="3.5" width="17" height="17" rx="2.5" /><circle cx="12" cy="12" r="4" /><circle cx="12" cy="12" r=".8" fill="currentColor" /></I>
 export const Note = (p) => <I {...p}><path d="M9 18V6l11-2v12" /><circle cx="6.5" cy="18" r="2.5" /><circle cx="17.5" cy="16" r="2.5" /></I>
+export const Lyrics = (p) => <I {...p}><path d="M4.5 5.5h12a2.5 2.5 0 0 1 2.5 2.5v6.5a2.5 2.5 0 0 1-2.5 2.5h-5L7 20.5V17H4.5" /><path d="M4.5 5.5A2.5 2.5 0 0 0 2 8v6.5A2.5 2.5 0 0 0 4.5 17" /><path d="M7.5 10h7M7.5 13h4.5" /></I>
+export const LyricBox = (p) => <I {...p}><rect x="3.4" y="3.4" width="17.2" height="17.2" rx="4.6" /><text x="12" y="11.8" textAnchor="middle" dominantBaseline="central" fontSize="10" fontWeight="700" fill="currentColor" stroke="none" fontFamily="system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif">词</text></I>
+export const Translate = (p) => <I {...p}><path d="M4 5h9M8.5 5v2c0 3-2.5 5.5-5 6.5M5 9c1.5 2.5 4 4.5 7 5.5" /><path d="M13 19l3.5-8 3.5 8M14.5 16h4" /></I>
 export const Guitar = (p) => <I {...p}><path d="M14 10 20 4M18 3l3 3" /><path d="M11.5 9.5c-1.6-.4-3.3 0-4.4 1.2-.9.9-.8 2.1-1.9 2.6-1.4.6-2.6 1.6-2.2 3.4.4 1.7 2.3 3.3 4 3.7 1.8.4 2.9-.8 3.4-2.2.5-1.1 1.7-1 2.6-1.9 1.2-1.1 1.6-2.8 1.2-4.4" /><circle cx="10" cy="14" r="1.3" /></I>
 export const ListIcon = (p) => <I {...p}><path d="M8.5 6.5H20M8.5 12H20M8.5 17.5H20" /><circle cx="4.5" cy="6.5" r="1" fill="currentColor" /><circle cx="4.5" cy="12" r="1" fill="currentColor" /><circle cx="4.5" cy="17.5" r="1" fill="currentColor" /></I>
 export const More = (p) => <I fill {...p}><circle cx="5.5" cy="12" r="1.7" /><circle cx="12" cy="12" r="1.7" /><circle cx="18.5" cy="12" r="1.7" /></I>

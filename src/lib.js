@@ -15,6 +15,26 @@ export function fmtTotal(sec) {
   return `${Math.floor(m / 60)} 小时 ${m % 60} 分钟`
 }
 
+// ---------- LRC 解析 ----------
+export function parseLrc(text) {
+  if (!text) return []
+  const lines = []
+  let offset = 0
+  for (const raw of text.split(/\r?\n/)) {
+    const off = /^\[offset:\s*(-?\d+)\]/i.exec(raw.trim())
+    if (off) { offset = +off[1] / 1000; continue }
+    const stamps = [...raw.matchAll(/\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g)]
+    if (!stamps.length) continue
+    const content = raw.replace(/\[[^\]]*\]/g, '').trim()
+    for (const m of stamps) {
+      const frac = m[3] ? +m[3] / Math.pow(10, m[3].length) : 0
+      lines.push({ time: +m[1] * 60 + +m[2] + frac - offset, text: content })
+    }
+  }
+  lines.sort((a, b) => a.time - b.time)
+  return lines
+}
+
 // ---------- 封面主色（用于全屏播放页背景） ----------
 const colorCache = new Map()
 const colorKey = (id) => `${getCoverScope()}|${id}`
@@ -31,6 +51,7 @@ export function useCoverColor(coverId) {
     const k = colorKey(coverId)
     if (colorCache.has(k)) { setColor(colorCache.get(k)); return }
     let dead = false
+    // 与界面上的封面共用缓存（播放栏已经加载过 160 尺寸，通常无需再请求）
     const cover = acquireCover(coverId, 160)
     const img = new Image()
     img.onload = () => {
@@ -44,7 +65,7 @@ export function useCoverColor(coverId) {
         for (let i = 0; i < d.length; i += 4) {
           const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2])
           const sat = mx === 0 ? 0 : (mx - mn) / mx
-          const wt = 0.15 + sat * sat * 2
+          const wt = 0.15 + sat * sat * 2 // 偏向饱和度高的像素，避免灰蒙蒙
           r += d[i] * wt; g += d[i + 1] * wt; b += d[i + 2] * wt; w += wt
         }
         const col = [Math.round(r / w), Math.round(g / w), Math.round(b / w)]

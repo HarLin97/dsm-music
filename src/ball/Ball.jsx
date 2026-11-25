@@ -13,7 +13,7 @@ import * as Icon from '../icons'
 const bridge = window.ball
 const RING_R = 28
 const RING_C = 2 * Math.PI * RING_R
-const EMPTY = { title: '', artist: '', coverId: '', server: '', playing: false, loading: false, duration: 0, currentTime: 0, at: 0, volume: 1, motion: 'on' }
+const EMPTY = { title: '', artist: '', coverId: '', server: '', playing: false, loading: false, duration: 0, currentTime: 0, at: 0, volume: 1, lyric: '', motion: 'on' }
 
 // ---------- 演示模式：在普通浏览器里打开 ball.html?demo 预览界面（无 Electron） ----------
 const demo = bridge ? null : new URLSearchParams(location.search)
@@ -21,6 +21,7 @@ const DEMO_STATE = demo && {
   ...EMPTY,
   title: demo.get('title') ?? '晴天',
   artist: demo.get('artist') ?? '周杰伦',
+  lyric: demo.get('lyric') ?? '刮风这天 我试过握着你手',
   playing: demo.get('playing') !== '0',
   loading: demo.get('loading') === '1',
   duration: 269,
@@ -200,7 +201,7 @@ export default function Ball() {
 
   const cmd = useCallback((c) => (e) => { e.stopPropagation(); bridge?.command(c) }, [])
   const vol = Math.round((state.volume ?? 1) * 100)
-  const sub = hud ? null : state.artist
+  const sub = hud ? null : state.lyric || state.artist
 
   return (
     <div
@@ -255,7 +256,7 @@ export default function Ball() {
                   <em>{vol}%</em>
                 </span>
               ) : (
-                <span key={sub}>{has ? sub : '未在播放 · 点击圆球打开'}</span>
+                <span key={sub} className={has && state.lyric ? 'lyric' : ''}>{has ? sub : '未在播放 · 点击圆球打开'}</span>
               )}
             </div>
           </div>

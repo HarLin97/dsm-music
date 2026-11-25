@@ -7,6 +7,7 @@ import Sidebar from './components/Sidebar'
 import { PlayerBar, SidePanel, FullPlayer } from './components/Player'
 import { ContextMenu, Dialog, ErrorBoundary, ScrollCtx, Spinner, Toast } from './components/common'
 import { AppearancePanel, Wallpaper, useActiveWallpaper } from './components/Appearance'
+import { FloatingLyricsSettings } from './components/FloatingLyricsSettings'
 import * as Icon from './icons'
 import Login from './pages/Login'
 import Home from './pages/Home'
@@ -59,6 +60,7 @@ function useShortcuts() {
       if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); return navigate(-1) }
       if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); return navigate(1) }
       if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); return ui.toggleSidebar() }
+      if (mod && e.key.toLowerCase() === 'l') { e.preventDefault(); return ui.togglePanel('lyrics') }
       if (mod && e.key === 'ArrowRight') { e.preventDefault(); return p.next() }
       if (mod && e.key === 'ArrowLeft') { e.preventDefault(); return p.prev() }
       if (mod && e.key === 'ArrowUp') { e.preventDefault(); return p.setVolume(p.volume + 0.05) }
@@ -202,6 +204,7 @@ function Shell() {
       <FullPlayer />
     </div>
     <AppearancePanel />
+    <FloatingLyricsSettings />
     </>
   )
 }
@@ -221,7 +224,12 @@ export default function App() {
       useAuth.setState({ status: 'out' })
     }
     window.addEventListener('dsm:auth-lost', lost)
-    return () => window.removeEventListener('dsm:auth-lost', lost)
+    useUI.getState().loadLyricsPrefs()
+    const off = window.dsm.onLyricsSettings?.(() => useUI.getState().openLyricsSettings())
+    return () => {
+      window.removeEventListener('dsm:auth-lost', lost)
+      off?.()
+    }
   }, [restore])
 
   return (

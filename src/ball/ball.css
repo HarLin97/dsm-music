@@ -246,3 +246,4 @@ button:focus { outline: none; }
 }
 .stage[data-motion='reduce'] .disc { animation: none !important; }
 .stage[data-motion='reduce'] .ring-spinner { animation: none !important; }
+.sub .lyric { color: color-mix(in srgb, rgb(var(--c)) 62%, var(--text)); font-weight: 500; }

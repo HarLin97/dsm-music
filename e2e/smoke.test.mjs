@@ -17,10 +17,11 @@ const SERVER = `127.0.0.1:${PORT}`
 const userData = mkdtempSync(join(tmpdir(), 'dsm-e2e-'))
 let mock, app, win
 
-const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ kind: w.webContents.getURL().includes('ball.html') ? 'ball' : 'main', visible: w.isVisible() })))
+const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ kind: w.webContents.getURL().includes('ball.html') ? 'ball' : w.webContents.getURL().includes('lyrics.html') ? 'lyrics' : 'main', visible: w.isVisible() })))
 const mainVisible = async () => (await windows()).find((w) => w.kind === 'main')?.visible
 const ballVisible = async () => !!(await windows()).find((w) => w.kind === 'ball')?.visible
-const closeMain = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('ball.html')).close())
+const lyricsVisible = async () => !!(await windows()).find((w) => w.kind === 'lyrics')?.visible
+const closeMain = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('ball.html') && !w.webContents.getURL().includes('lyrics.html')).close())
 const until = async (fn, msg) => {
   for (let i = 0; i < 100; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)) }
   assert.fail(msg)
@@ -36,6 +37,15 @@ async function ballPage() {
   throw new Error('悬浮球窗口没有出现')
 }
 
+async function lyricsPage() {
+  for (let i = 0; i < 100; i++) {
+    const p = app.windows().find((w) => !w.isClosed() && w.url().includes('lyrics.html'))
+    if (p) return p
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  throw new Error('悬浮歌词窗口没有出现')
+}
+
 async function launch() {
   app = await _electron.launch({
     executablePath: require('electron'),
@@ -43,7 +53,7 @@ async function launch() {
     env: { ...process.env, NODE_ENV: 'production', DSM_USER_DATA: userData },
   })
   await app.firstWindow()
-  for (let i = 0; i < 100 && !(win = app.windows().find((w) => !w.url().includes('ball.html'))); i++) await new Promise((r) => setTimeout(r, 100))
+  for (let i = 0; i < 100 && !(win = app.windows().find((w) => !w.url().includes('ball.html') && !w.url().includes('lyrics.html'))); i++) await new Promise((r) => setTimeout(r, 100))
   win.setDefaultTimeout(15000)
 }
 
@@ -62,7 +72,8 @@ before(async () => {
 after(async () => {
   await app?.close().catch(() => {})
   mock?.kill()
-  rmSync(userData, { recursive: true, force: true })
+  await new Promise((r) => setTimeout(r, 500))
+  try { rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch {}
 })
 
 test('群晖账号登录（OTP + 记住设备）', async () => {
@@ -78,11 +89,10 @@ test('群晖账号登录（OTP + 记住设备）', async () => {
   await win.getByText('最近添加').first().waitFor()
 })
 
-test('不再提供歌词/收藏/最近播放/歌单编辑入口', async () => {
+test('不再提供收藏/最近播放/歌单编辑入口', async () => {
   const nav = win.getByRole('navigation', { name: '主导航' })
   assert.equal(await nav.getByRole('link', { name: '喜欢的歌曲' }).count(), 0)
   assert.equal(await nav.getByRole('link', { name: '最近播放' }).count(), 0)
-  assert.equal(await win.getByRole('button', { name: '歌词' }).count(), 0)
   assert.equal(await win.getByRole('button', { name: /喜欢/ }).count(), 0)
 })
 
@@ -96,6 +106,24 @@ test('浏览歌曲并播放', async () => {
   await bar.locator('.pb-title').getByText(title, { exact: true }).waitFor()
   await bar.getByRole('button', { name: '暂停', exact: true }).waitFor()
   await win.waitForFunction(() => !document.title.startsWith('⏸') && document.title !== '群晖音乐')
+})
+
+test('歌词面板显示同步歌词', async () => {
+  await win.keyboard.press('Control+L')
+  await win.locator('.sidepanel .lyrics.synced .lyric-line').first().waitFor()
+  await win.keyboard.press('Control+L')
+})
+
+test('悬浮歌词：播放栏按钮可开关浮窗', async () => {
+  const bar = win.getByRole('contentinfo', { name: '播放器' })
+  await bar.getByRole('button', { name: '开启悬浮歌词' }).click()
+  await until(lyricsVisible, '开启后应出现悬浮歌词窗口')
+  const lp = await lyricsPage()
+  lp.setDefaultTimeout(15000)
+  await lp.locator('.lc').waitFor()
+  await lp.locator('.lmain').waitFor()
+  await bar.getByRole('button', { name: '关闭悬浮歌词' }).click()
+  await until(async () => !(await lyricsVisible()), '关闭后应隐藏悬浮歌词窗口')
 })
 
 test('会话过期后使用设备令牌静默续期', async () => {
@@ -236,10 +264,11 @@ test('悬浮球：显示当前歌曲，并能控制播放与音量', async (t) =
   await until(ballVisible, '“始终显示”时应显示悬浮球')
   ball.setDefaultTimeout(15000)
   await ball.locator('.title').getByText(title, { exact: true }).waitFor()
-  assert.equal(await ball.locator('.sub').innerText(), (await bar.locator('.pb-sub').innerText()).split('·')[0].trim())
 
   await ball.locator('.orb').hover()
   await ball.locator('.stage[data-expanded]').waitFor()
+  await ball.locator('.sub').waitFor()
+  assert.ok((await ball.locator('.sub').innerText()).length > 0)
   await ball.getByRole('button', { name: '暂停', exact: true }).click()
   await win.waitForFunction(() => document.title.startsWith('⏸'), null, poll)
   await ball.getByRole('button', { name: '播放', exact: true }).click()
@@ -273,7 +302,7 @@ test('关闭窗口后停留在托盘，音乐继续播放', async () => {
   const before = await win.evaluate(() => document.querySelector('.pb-time').textContent)
   await win.waitForFunction((t) => document.querySelector('.pb-time').textContent !== t, before, poll)
 
-  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('ball.html')).webContents.send('player:command', 'toggle'))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find((w) => !w.webContents.getURL().includes('ball.html') && !w.webContents.getURL().includes('lyrics.html')).webContents.send('player:command', 'toggle'))
   await win.waitForFunction(() => document.title.startsWith('⏸'), null, poll)
 
   await app.evaluate(({ app }) => app.emit('second-instance'))
@@ -307,7 +336,7 @@ test('悬浮球：主窗口反复显示 / 隐藏后，悬浮球仍可控制', as
     const ball = await nextOnBall()
     await ball.locator('.orb').click()
     await until(mainVisible, '点击圆球应打开主窗口')
-    await until(async () => !(await windows()).some((w) => w.ball), '悬浮球隐藏时应销毁窗口')
+    await until(async () => !(await windows()).some((w) => w.kind === 'ball'), '悬浮球隐藏时应销毁窗口')
     if (round) assert.deepEqual(lastBounds, before, '重新创建后应留在原位置')
     lastBounds = before
   }

@@ -68,6 +68,26 @@ describe('资源地址', () => {
   })
 })
 
+describe('歌词来源', () => {
+  it('优先使用 NAS getlyrics', async () => {
+    globalThis.fetch = async (url) => {
+      const u = new URL(url)
+      if (u.searchParams.get('method') === 'getlyrics') return { status: 200, json: async () => ({ success: true, data: { lyrics: '[00:01.00]hi' } }) }
+      return { status: 200, json: async () => ({ success: true, data: {} }) }
+    }
+    await expect(api.lyrics({ id: 'm1', title: 'x', artist: 'y' })).resolves.toBe('[00:01.00]hi')
+  })
+
+  it('getlyrics 为空时使用 NAS searchlyrics', async () => {
+    globalThis.fetch = async (url) => {
+      const u = new URL(url)
+      if (u.searchParams.get('method') === 'getlyrics') return { status: 200, json: async () => ({ success: true, data: { lyrics: '' } }) }
+      return { status: 200, json: async () => ({ success: true, data: { lyrics: [{ additional: { full_lyrics: '[00:02.00]yo' } }] } }) }
+    }
+    await expect(api.lyrics({ id: 'm1', title: 'x', artist: 'y' })).resolves.toBe('[00:02.00]yo')
+  })
+})
+
 describe('资料库聚合', () => {
   it('从歌曲聚合专辑 / 艺人 / 流派并支持客户端搜索', async () => {
     clearCache()

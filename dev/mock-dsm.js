@@ -204,6 +204,8 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = fa
         'SYNO.AudioStation.Playlist': { path: 'entry.cgi', minVersion: 1, maxVersion: 2 },
         'SYNO.AudioStation.Cover': { path: 'entry.cgi', minVersion: 1, maxVersion: 1 },
         'SYNO.AudioStation.Stream': { path: 'entry.cgi', minVersion: 1, maxVersion: 1 },
+        'SYNO.AudioStation.Lyrics': { path: 'entry.cgi', minVersion: 1, maxVersion: 2 },
+        'SYNO.AudioStation.LyricsSearch': { path: 'entry.cgi', minVersion: 1, maxVersion: 2 },
       }))
     }
 
@@ -266,6 +268,15 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = fa
       res.writeHead(200, { 'content-type': 'audio/wav', 'accept-ranges': 'bytes', 'content-length': buf.length })
       return res.end(buf)
     }
+
+    if (api === 'SYNO.AudioStation.Lyrics') {
+      const t = data.tracks.find((x) => x.id === q.get('id')) || data.tracks[0]
+      const lyrics = t
+        ? [0, 1, 2, 3, 4].map((i) => `[00:0${i + 1}.00]${t.title} · 第 ${i + 1} 句测试歌词`).join('\n')
+        : ''
+      return json(res, ok({ lyrics }))
+    }
+    if (api === 'SYNO.AudioStation.LyricsSearch') return json(res, ok({ lyrics: [] }))
 
     if (api === 'SYNO.AudioStation.Song') {
       if (method === 'getinfo') {

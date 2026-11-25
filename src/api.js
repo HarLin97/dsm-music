@@ -306,6 +306,27 @@ export const api = {
   artists: async () => deriveArtists(await allSongs()).sort((a, b) => coll.compare(a.name, b.name)),
   genres: async () => deriveGenres(await allSongs()).sort((a, b) => coll.compare(a.name, b.name)),
 
+  // NAS 歌词：先取 getlyrics，空则用 NAS 上的歌词插件 searchlyrics。
+  // LRCLIB 兜底在 src/lyrics.js 里通过主进程 IPC 完成。
+  lyrics: async (song) => {
+    const id = str(song?.id)
+    if (!id) return ''
+    try {
+      const d = await call('SYNO.AudioStation.Lyrics', 'getlyrics', { version: 1, query: { id } })
+      const text = str(d.lyrics)
+      if (text.trim()) return text
+    } catch {}
+    try {
+      const d = await call('SYNO.AudioStation.LyricsSearch', 'searchlyrics', {
+        version: 1,
+        query: { title: str(song.title), artist: str(song.artist), limit: 1, additional: 'full_lyrics' },
+      })
+      const text = str(d.lyrics?.[0]?.additional?.full_lyrics)
+      if (text.trim()) return text
+    } catch {}
+    return ''
+  },
+
   playlists: async () => cached('playlists', 30_000, async () =>
     listOf(await call('SYNO.AudioStation.Playlist', 'list', { version: 3, query: { offset: 0, limit: 200 } }), 'playlists', mapPlaylist)),
   playlistSongs: async (id, size = 500) => listOf(await call('SYNO.AudioStation.Song', 'list', { version: 3, query: { playlist: id, library: 'shared', additional: ADDITIONAL, offset: 0, limit: size } }), 'songs', mapSong),

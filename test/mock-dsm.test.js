@@ -58,6 +58,16 @@ describe('DSM 模拟服务器', () => {
     expect(genres.data.genres.length).toBeGreaterThan(0)
   })
 
+  it('歌词接口返回 LRC', async () => {
+    const login = await get(AUTH + '&otp_code=123456')
+    const sid = login.data.sid
+    const songs = await get(songListPath(sid, '&offset=0&limit=1&library=shared&additional=song_tag'))
+    const id = songs.data.songs[0].id
+    const r = await get(`/webapi/entry.cgi?api=SYNO.AudioStation.Lyrics&version=1&method=getlyrics&id=${id}&_sid=${sid}`)
+    expect(r.success).toBe(true)
+    expect(r.data.lyrics).toContain('[00:01.00]')
+  })
+
   it('无 sid 返回 119', async () => {
     expect(await get('/webapi/entry.cgi?api=SYNO.AudioStation.Song&version=3&method=list&offset=0&limit=1')).toEqual({ success: false, error: { code: 119 } })
   })

@@ -43,6 +43,7 @@ export default function Sidebar({ rail }) {
       { label: `${account} @ ${server.replace(/^https?:\/\//, '')}`, disabled: true },
       '-',
       { label: '外观、主题色与壁纸…', onClick: () => ui.openAppearance() },
+      { label: '歌词样式', onClick: () => ui.openLyricsSettings() },
       {
         label: '动画效果',
         children: [

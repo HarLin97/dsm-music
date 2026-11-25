@@ -6,7 +6,9 @@ const { normalizeBase, hostOf, coverUrl, authErrorText, isSessionError, sessionH
 const { createDsmClient } = require('./dsmClient')
 const { createTray, BALL_MODES } = require('./tray')
 const { createBall } = require('./ball')
+const { createLyrics } = require('./lyricsWindow')
 const { createCoverCache, coverKey } = require('./coverCache')
+const { fetchLrclib } = require('./lyricsSource')
 
 const isDev = process.env.NODE_ENV === 'development'
 const userData = process.env.DSM_USER_DATA
@@ -96,6 +98,7 @@ function writePrefs(p) {
 let mainWindow = null
 let tray = null
 let ball = null
+let lyricsWin = null
 let mainHidden = false // 主窗口被用户隐藏到托盘或最小化（启动时窗口还没显示出来不算）
 let quitting = false // 为 true 时关闭窗口即退出，不再最小化到托盘
 
@@ -169,6 +172,67 @@ function setupBall() {
   syncBall()
 }
 
+// 打开主窗口里的“悬浮歌词样式”面板。主窗口可能是刚重建的，页面还没就绪，
+// 所以幂等重发几次（重复打开是幂等的，不会闪烁或叠加）。
+function openLyricsSettings() {
+  showMainWindow()
+  const send = () => mainWindow && !mainWindow.isDestroyed() && mainWindow.webContents.send('lyrics:open-settings')
+  send()
+  setTimeout(send, 400)
+  setTimeout(send, 1200)
+}
+
+// 悬浮歌词：开关状态持久化在 prefs.lyricsOn；样式存在 prefs.lyricsStyle，位置存在 prefs.lyrics
+const lyricsOn = () => readPrefs().lyricsOn === true
+function setLyricsOn(on) {
+  writePrefs({ ...readPrefs(), lyricsOn: !!on })
+  syncLyrics()
+  tray?.refresh()
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('lyrics:on-changed', !!on)
+}
+function syncLyrics() {
+  if (!lyricsWin) return
+  lyricsWin.setVisible(!quitting && lyricsOn())
+}
+
+function setupLyrics() {
+  lyricsWin = createLyrics({
+    preload: path.join(__dirname, 'lyricsPreload.js'),
+    menuPreload: path.join(__dirname, 'lyricsMenuPreload.js'),
+    load: (win) => loadPage(win, 'lyrics.html'),
+    readPrefs,
+    writePrefs,
+    command: playerCommand,
+    openSettings: openLyricsSettings,
+    onClose: () => setLyricsOn(false),
+    onStyleChanged: () => tray?.refresh(),
+    menu: () => {
+      const s = readPrefs().lyricsStyle || {}
+      return [
+        { label: '竖排显示', type: 'checkbox', checked: !!s.vertical, click: (it) => setLyricsStyle({ vertical: it.checked }) },
+        { label: '显示翻译', type: 'checkbox', checked: s.showTranslation !== false, click: (it) => setLyricsStyle({ showTranslation: it.checked }) },
+        { label: '显示下一句', type: 'checkbox', checked: !!s.showNext, click: (it) => setLyricsStyle({ showNext: it.checked }) },
+        { label: '鼠标穿透', type: 'checkbox', checked: !!s.clickThrough, click: (it) => setLyricsStyle({ clickThrough: it.checked }) },
+        { type: 'separator' },
+        { label: '歌词样式…', click: openLyricsSettings },
+        { label: '重置位置', click: () => lyricsWin?.resetPosition() },
+        { type: 'separator' },
+        { label: '关闭悬浮歌词', click: () => setLyricsOn(false) },
+      ]
+    },
+  })
+  syncLyrics()
+}
+
+function setLyricsStyle(patch) {
+  const merged = { ...(readPrefs().lyricsStyle || {}), ...patch }
+  if (lyricsWin) lyricsWin.setStyle(merged)
+  else {
+    writePrefs({ ...readPrefs(), lyricsStyle: merged })
+    tray?.refresh()
+  }
+}
+
 function setupTray() {
   try {
     tray = createTray({
@@ -178,6 +242,9 @@ function setupTray() {
       setCloseToTray: (on) => writePrefs({ ...readPrefs(), closeToTray: on }),
       getBallMode: ballMode,
       setBallMode,
+      getLyricsOn: lyricsOn,
+      setLyricsOn,
+      openLyricsSettings,
       coverImage,
       quit: quitApp,
     })
@@ -247,6 +314,8 @@ function readImage(name, basename) {
 }
 const wallpaperDir = () => imageDir('wallpaper')
 const chooseWallpaper = (win) => chooseImage(win, { title: '选择壁纸', dir: 'wallpaper', basename: 'wallpaper' })
+const lyricsBackgroundDir = () => imageDir('lyrics-background')
+const chooseLyricsBackground = (win) => chooseImage(win, { title: '选择悬浮歌词背景图片', dir: 'lyrics-background', basename: 'background' })
 
 // ---------- 封面磁盘缓存 ----------
 let covers = null
@@ -411,16 +480,37 @@ function registerIpc() {
     return true
   })
 
+  // 歌词兜底：NAS 没有歌词时由主进程查询 LRCLIB。渲染进程不直连外网。
+  ipcMain.handle('lyrics:external', async (_e, song) => {
+    try {
+      return await fetchLrclib((url, opts) => net.fetch(url, opts), song || {})
+    } catch (e) {
+      return { lrc: '', error: friendlyError(e) }
+    }
+  })
+
   ipcMain.handle('covers:stats', () => covers?.init().then(() => covers.stats()) ?? { count: 0, bytes: 0 })
   ipcMain.handle('covers:clear', async () => { await covers?.clear(); return true })
   ipcMain.handle('wallpaper:choose', (e) => chooseWallpaper(BrowserWindow.fromWebContents(e.sender)).catch((err) => ({ ok: false, error: err.message })))
   ipcMain.handle('wallpaper:get', () => readImage('wallpaper', 'wallpaper'))
   ipcMain.handle('wallpaper:clear', () => { fs.rmSync(wallpaperDir(), { recursive: true, force: true }); return true })
+  ipcMain.handle('lyrics:choose-background', async (e) => {
+    const r = await chooseLyricsBackground(BrowserWindow.fromWebContents(e.sender)).catch((err) => ({ ok: false, error: err.message }))
+    if (r?.ok) lyricsWin?.notifyBackgroundChanged?.()
+    return r
+  })
+  ipcMain.handle('lyrics:get-background', () => readImage('lyrics-background', 'background'))
+  ipcMain.handle('lyrics:clear-background', () => { fs.rmSync(lyricsBackgroundDir(), { recursive: true, force: true }); lyricsWin?.notifyBackgroundChanged?.(); return true })
   ipcMain.handle('app:info', () => ({ version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome }))
   ipcMain.handle('prefs:get', () => readPrefs())
-  ipcMain.handle('prefs:set', (_e, p) => { writePrefs({ ...readPrefs(), ...p }); syncBall(); tray?.refresh(); return true })
-  ipcMain.handle('tray:info', () => ({ available: !!tray, closeToTray: closeToTray(), ballMode: ballMode() }))
-  ipcMain.on('player:state', (_e, s) => { tray?.setPlayer(s); ball?.setState(s) })
+  ipcMain.handle('prefs:set', (_e, p) => { writePrefs({ ...readPrefs(), ...p }); syncBall(); syncLyrics(); if (p && p.lyricsStyle) lyricsWin?.setStyle(readPrefs().lyricsStyle); tray?.refresh(); return true })
+  ipcMain.handle('tray:info', () => ({ available: !!tray, closeToTray: closeToTray(), ballMode: ballMode(), lyricsOn: lyricsOn() }))
+  ipcMain.handle('lyrics:get', () => ({ on: lyricsOn(), style: { ...(readPrefs().lyricsStyle || {}) } }))
+  ipcMain.handle('lyrics:set-on', (_e, on) => { setLyricsOn(on); return lyricsOn() })
+  ipcMain.handle('lyrics:set-style', (_e, patch) => { setLyricsStyle(patch || {}); return readPrefs().lyricsStyle || {} })
+  ipcMain.handle('lyrics:reset-style', () => { if (lyricsWin) lyricsWin.resetStyle(); else writePrefs({ ...readPrefs(), lyricsStyle: {} }); return readPrefs().lyricsStyle || {} })
+  ipcMain.on('lyrics:reset-position', () => lyricsWin?.resetPosition())
+  ipcMain.on('player:state', (_e, s) => { tray?.setPlayer(s); ball?.setState(s); lyricsWin?.setState(s) })
 
   ipcMain.on('win:minimize', (e) => BrowserWindow.fromWebContents(e.sender)?.minimize())
   ipcMain.on('win:toggle-maximize', (e) => {
@@ -536,6 +626,7 @@ if (!gotLock) {
     mainWindow = createWindow()
     setupTray()
     setupBall()
+    setupLyrics()
     app.on('activate', showMainWindow)
   })
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
