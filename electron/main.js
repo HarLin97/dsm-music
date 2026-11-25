@@ -145,7 +145,7 @@ function setupBall() {
     command: playerCommand,
     showMain: showMainWindow,
     menu: () => [
-      { label: '显示飞牛音乐', click: showMainWindow },
+      { label: '显示群晖音乐', click: showMainWindow },
       { type: 'separator' },
       { label: '悬浮球', submenu: BALL_MODES.map(([mode, label]) => ({ label, type: 'radio', checked: ballMode() === mode, click: () => setBallMode(mode) })) },
       { label: '隐藏悬浮球', click: () => setBallMode('off') },
@@ -165,9 +165,6 @@ function setupTray() {
       setCloseToTray: (on) => writePrefs({ ...readPrefs(), closeToTray: on }),
       getBallMode: ballMode,
       setBallMode,
-      getLyricsOn: () => false,
-      setLyricsOn: () => {},
-      openLyricsSettings: showMainWindow,
       coverImage,
       quit: quitApp,
     })
@@ -458,7 +455,7 @@ function createWindow() {
     win.hide()
     const p = readPrefs()
     if (!p.trayHinted) {
-      tray.balloon('飞牛音乐仍在运行', '音乐会继续播放。单击托盘图标打开窗口，右键菜单可以退出。')
+      tray.balloon('群晖音乐仍在运行', '音乐会继续播放。单击托盘图标打开窗口，右键菜单可以退出。')
       writePrefs({ ...p, trayHinted: true })
     }
   })

@@ -25,7 +25,7 @@ const BALL_MODES = [['always', '始终显示'], ['hidden', '主窗口隐藏时�
 /**
  * @param {object} o
  * @param {() => void} o.show            显示并聚焦主窗口
- * @param {(cmd: string) => void} o.command  发送播放控制命令到渲染进程（toggle / next / prev / favorite）
+ * @param {(cmd: string) => void} o.command  发送播放控制命令到渲染进程（toggle / next / prev）
  * @param {() => boolean} o.getCloseToTray
  * @param {(on: boolean) => void} o.setCloseToTray
  * @param {() => string} o.getBallMode
@@ -33,9 +33,9 @@ const BALL_MODES = [['always', '始终显示'], ['hidden', '主窗口隐藏时�
  * @param {(coverId: string) => Promise<Electron.NativeImage | null>} o.coverImage  当前歌曲封面（用于菜单）
  * @param {() => void} o.quit
  */
-function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode, setBallMode, getLyricsOn, setLyricsOn, openLyricsSettings, coverImage, quit }) {
+function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode, setBallMode, coverImage, quit }) {
   const tray = new Tray(trayIcon())
-  let player = { title: '', artist: '', coverId: '', playing: false, favorite: false }
+  let player = { title: '', artist: '', coverId: '', playing: false }
   let cover = null // 当前歌曲的封面缩略图（菜单图标）
 
   const refresh = () => {
@@ -47,19 +47,11 @@ function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode
       { label: player.playing ? '暂停' : '播放', enabled: has, click: () => command('toggle') },
       { label: '上一首', enabled: has, click: () => command('prev') },
       { label: '下一首', enabled: has, click: () => command('next') },
-      { label: player.favorite ? '取消喜欢' : '喜欢', enabled: has, click: () => command('favorite') },
       { type: 'separator' },
-      { label: '显示飞牛音乐', click: show },
+      { label: '显示群晖音乐', click: show },
       {
         label: '悬浮球',
         submenu: BALL_MODES.map(([mode, label]) => ({ label, type: 'radio', checked: getBallMode() === mode, click: () => setBallMode(mode) })),
-      },
-      {
-        label: '悬浮歌词',
-        submenu: [
-          { label: '显示悬浮歌词', type: 'checkbox', checked: getLyricsOn(), click: (item) => setLyricsOn(item.checked) },
-          { label: '歌词样式…', click: openLyricsSettings },
-        ],
       },
       { label: '关闭窗口时最小化到托盘', type: 'checkbox', checked: getCloseToTray(), click: (item) => setCloseToTray(item.checked) },
       { type: 'separator' },
@@ -75,7 +67,7 @@ function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode
   return {
     refresh,
     setPlayer(p) {
-      const next = { title: String(p?.title || ''), artist: String(p?.artist || ''), coverId: String(p?.coverId || ''), playing: !!p?.playing, favorite: !!p?.favorite }
+      const next = { title: String(p?.title || ''), artist: String(p?.artist || ''), coverId: String(p?.coverId || ''), playing: !!p?.playing }
       if (Object.keys(next).every((k) => next[k] === player[k])) return
       const coverChanged = next.coverId !== player.coverId
       player = next

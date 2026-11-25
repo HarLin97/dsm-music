@@ -13,7 +13,7 @@ import * as Icon from '../icons'
 const bridge = window.ball
 const RING_R = 28
 const RING_C = 2 * Math.PI * RING_R
-const EMPTY = { title: '', artist: '', coverId: '', playing: false, loading: false, duration: 0, currentTime: 0, at: 0, favorite: false, volume: 1, lyric: '', motion: 'on' }
+const EMPTY = { title: '', artist: '', coverId: '', playing: false, loading: false, duration: 0, currentTime: 0, at: 0, volume: 1, motion: 'on' }
 
 // ---------- 演示模式：在普通浏览器里打开 ball.html?demo 预览界面（无 Electron） ----------
 const demo = bridge ? null : new URLSearchParams(location.search)
@@ -21,10 +21,8 @@ const DEMO_STATE = demo && {
   ...EMPTY,
   title: demo.get('title') ?? '晴天',
   artist: demo.get('artist') ?? '周杰伦',
-  lyric: demo.get('lyric') ?? '刮风这天 我试过握着你手',
   playing: demo.get('playing') !== '0',
   loading: demo.get('loading') === '1',
-  favorite: demo.get('favorite') === '1',
   duration: 269,
   currentTime: 96,
   at: Date.now(),
@@ -199,7 +197,7 @@ export default function Ball() {
 
   const cmd = useCallback((c) => (e) => { e.stopPropagation(); bridge?.command(c) }, [])
   const vol = Math.round((state.volume ?? 1) * 100)
-  const sub = hud ? null : state.lyric || state.artist
+  const sub = hud ? null : state.artist
 
   return (
     <div
@@ -230,7 +228,7 @@ export default function Ball() {
       >
         <div className="glow" aria-hidden="true" />
 
-        <button className="orb" title={has ? '打开飞牛音乐' : '飞牛音乐'} aria-label="打开飞牛音乐">
+        <button className="orb" title={has ? '打开群晖音乐' : '群晖音乐'} aria-label="打开群晖音乐">
           <svg className="ring" viewBox="0 0 60 60" aria-hidden="true">
             <circle className="ring-track" cx="30" cy="30" r={RING_R} />
             <circle className="ring-progress" ref={ring} cx="30" cy="30" r={RING_R} strokeDasharray={RING_C} strokeDashoffset={RING_C} />
@@ -244,7 +242,7 @@ export default function Ball() {
         <div className="body" aria-hidden={!expanded}>
           <div className="meta">
             <div className="title">
-              <span ref={titleRef}>{has ? state.title : '飞牛音乐'}</span>
+              <span ref={titleRef}>{has ? state.title : '群晖音乐'}</span>
             </div>
             <div className="sub">
               {hud ? (
@@ -254,7 +252,7 @@ export default function Ball() {
                   <em>{vol}%</em>
                 </span>
               ) : (
-                <span key={sub} className={has && state.lyric ? 'lyric' : ''}>{has ? sub : '未在播放 · 点击圆球打开'}</span>
+                <span key={sub}>{has ? sub : '未在播放 · 点击圆球打开'}</span>
               )}
             </div>
           </div>
@@ -266,9 +264,6 @@ export default function Ball() {
                 <span key={state.playing ? 'pause' : 'play'} className="swap">{state.playing ? <Icon.Pause size={15} /> : <Icon.Play size={15} style={{ marginLeft: 2 }} />}</span>
               </button>
               <button className="ctrl" onClick={cmd('next')} title="下一首" aria-label="下一首"><Icon.Next size={15} /></button>
-              <button className={`ctrl fav ${state.favorite ? 'on' : ''}`} onClick={cmd('favorite')} title={state.favorite ? '取消喜欢' : '喜欢'} aria-label={state.favorite ? '取消喜欢' : '喜欢'} aria-pressed={state.favorite}>
-                {state.favorite ? <Icon.HeartFill size={15} /> : <Icon.Heart size={15} />}
-              </button>
             </div>
           )}
         </div>
