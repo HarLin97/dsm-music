@@ -1,6 +1,6 @@
 {
   "name": "dsm-music",
-  "version": "0.1.1",
+  "version": "0.3.0",
   "description": "群晖音乐 Windows 桌面客户端 · Apple Music 风格（基于 FN-Music-Apple 修改）",
   "main": "electron/main.js",
   "author": "dsm-music",
@@ -88,9 +88,6 @@
       "shortcutName": "群晖音乐",
       "uninstallDisplayName": "群晖音乐",
       "artifactName": "DSM-Music-Setup-${version}.${ext}"
-    },
-    "electronDownload": {
-      "mirror": "https://npmmirror.com/mirrors/electron/"
     },
     "portable": {
       "artifactName": "DSM-Music-Portable-${version}.${ext}"

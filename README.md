@@ -26,6 +26,7 @@
 - **歌词**：播放栏歌词按钮 / Ctrl+L 打开歌词面板，全屏播放页显示同步歌词，支持双语译文；独立桌面悬浮歌词窗口、样式设置和托盘入口；悬浮球显示当前歌词行。歌词优先取 NAS（`getlyrics` / NAS 歌词插件 `searchlyrics`），为空时用 LRCLIB 兜底。
 - **全屏播放页**：封面取色动态模糊背景、歌词、播放队列、音质信息。
 - **系统集成**：Windows 媒体控制（SMTC）、键盘媒体键、窗口标题显示当前歌曲。
+- **在线升级**：自动检查 GitHub Releases，发现新版本后在主窗口横幅和系统托盘提醒；下载优先直连 GitHub，失败后自动切换国内常用镜像（gh-proxy.com、ghproxy.net、ghfast.top 等），并校验 SHA-256。安装版静默安装并自动重启，便携版复制新文件后启动新版本。
 - **外观**：浅色 / 深色 / 跟随系统；主题色经典红、墨绿、海蓝；壁纸、模糊与界面浓度。
 - **悬浮球**：桌面迷你播放器，显示封面、歌名、当前歌词行，支持播放控制、滚轮调音量、自由拖动与位置记忆。
 - **系统托盘**：关闭窗口后停留在托盘，音乐继续播放。
@@ -56,6 +57,17 @@
 ## 下载
 
 在 Releases 页面下载 `DSM-Music-Setup-*.exe`（安装版）或 `DSM-Music-Portable-*.exe`（便携版）。
+
+### 在线升级
+
+0.3.0 起应用内置在线升级：启动后约 12 秒检查一次 GitHub Releases，之后每 6 小时检查一次；也可以在账户菜单或托盘菜单里手动“检查更新”。发现新版本后：
+
+1. 主窗口顶部显示更新横幅，托盘弹出气泡提醒；点“下载并安装”开始下载。
+2. 下载先尝试 GitHub 直连，失败后按顺序切换 `gh-proxy.com`、`ghproxy.net`、`ghfast.top`、`moeyy`、`ghproxy.cc` 等国内镜像；对话框里同时列出全部直连/镜像地址，可以复制到浏览器或下载工具。
+3. 下载完成后按发布方提供的 SHA-256 校验，并确认是有效的 Windows 可执行文件。
+4. 安装版使用 NSIS 静默安装并自动重启；便携版会把新文件复制到当前 exe 所在目录，退出后启动新版本。
+
+GitHub API 未登录时每小时最多 60 次请求，因此自动检查限制为每 6 小时一次。旧版本（0.3.0 之前的版本，包括 0.1.x）没有内置更新器，需要手动下载一次 0.3.0，之后即可在线升级。下载地址、镜像列表和状态机设计见 `electron/updater.js`。
 
 ## 开发
 
@@ -103,6 +115,8 @@ electron/synology.js  群晖纯函数：地址、URL、登录参数、错误码�
 electron/dsmClient.js 群晖 API 客户端（注入 fetch）
 electron/lyricsSource.js LRCLIB 歌词兜底
 electron/lyricsWindow.js 悬浮歌词窗口
+electron/updater.js   在线升级：版本比较、发布解析、镜像回退、下载/安装状态机
+electron/updateHttp.js 在线升级的网络/文件/进程适配（Electron net，自动走系统代理）
 electron/preload.js   向渲染进程暴露的 window.dsm IPC
 src/api.js            群晖 API 封装、资料库聚合、歌词、播放列表与 DTO 映射
 src/lyrics.js         歌词加载/缓存、LRC 解析与双语合并

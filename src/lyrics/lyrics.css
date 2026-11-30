@@ -152,6 +152,21 @@ html, body, #root { touch-action: none; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 当前句行内点亮（卡拉 OK）：--lp 由页面按当前句起止时间写入（0~1）。
+   渐变加在内联 span 上，背景框沿文字本身生长；胶囊长度通常大于短句，若加在 .lmain 上
+   短句会提前“走完”。竖排时文字从上往下读，进度方向也随之改为纵向。 */
+@property --lp { syntax: '<number>'; inherits: false; initial-value: 0; }
+.lmain-txt.karaoke {
+  background-image: linear-gradient(90deg, var(--fg) calc(var(--lp, 0) * 100% - 6px), color-mix(in srgb, var(--fg) 45%, transparent) calc(var(--lp, 0) * 100% + 6px));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  transition: --lp 0.25s linear;
+}
+.lw.vertical .lmain-txt.karaoke {
+  background-image: linear-gradient(180deg, var(--fg) calc(var(--lp, 0) * 100% - 6px), color-mix(in srgb, var(--fg) 45%, transparent) calc(var(--lp, 0) * 100% + 6px));
+}
 
 .lsub-wrap, .lnext-wrap {
   height: 0; opacity: 0; overflow: hidden;

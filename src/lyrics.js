@@ -192,6 +192,30 @@ export function lineAt(lines, t) {
   return ans
 }
 
+/**
+ * 两段歌词时间之间的线性进度（0~1）；没有有效区间时返回 0。
+ * 悬浮歌词窗口只拿得到当前句的起止时间，直接用这个函数。
+ */
+export function progressBetween(start, end, t) {
+  if (!(start >= 0) || !(end > start)) return 0
+  if (!(t > start)) return 0
+  return Math.min(1, (t - start) / (end - start))
+}
+
+/**
+ * 当前句在“本句开始 → 下一句开始”之间的播放进度（0~1），用于行内卡拉 OK 式点亮。
+ * LRC 只有逐句时间戳、没有逐字时间，所以按两句之间的时长线性推进；
+ * 最后一句没有下一句时用歌曲总时长兜底，再不行就假设持续 2 秒。
+ */
+export function lineProgress(lines, index, t, fallbackEnd = 0) {
+  const line = lines[index]
+  if (!line || line.time < 0) return 0
+  const start = line.time
+  const nextTime = lines[index + 1]?.time
+  const end = nextTime > start ? nextTime : (fallbackEnd > start ? fallbackEnd : start + 2)
+  return progressBetween(start, end, t)
+}
+
 /** 从 from 之后找下一句真正有文本的歌词，跳过纯伴奏 / 间隔空行 */
 function nextLyricLine(lines, from) {
   for (let i = from + 1; i < lines.length; i++) {

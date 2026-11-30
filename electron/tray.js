@@ -33,10 +33,25 @@ const BALL_MODES = [['always', '始终显示'], ['hidden', '主窗口隐藏时�
  * @param {(coverId: string) => Promise<Electron.NativeImage | null>} o.coverImage  当前歌曲封面（用于菜单）
  * @param {() => void} o.quit
  */
-function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode, setBallMode, getLyricsOn, setLyricsOn, openLyricsSettings, coverImage, quit }) {
+function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode, setBallMode, getLyricsOn, setLyricsOn, openLyricsSettings, checkUpdate, showUpdate, coverImage, quit }) {
   const tray = new Tray(trayIcon())
   let player = { title: '', artist: '', coverId: '', playing: false }
   let cover = null // 当前歌曲的封面缩略图（菜单图标）
+  let update = null // 主进程更新器的最新状态
+
+  const updateItem = () => {
+    if (!update) return null
+    const label = {
+      available: `发现新版本 ${update.latestVersion}，点击下载`,
+      downloading: `正在下载新版本 ${update.latestVersion}…`,
+      downloaded: `新版本 ${update.latestVersion} 已下载，点击安装`,
+      installing: `正在安装 ${update.latestVersion}…`,
+      checking: '正在检查更新…',
+      error: '更新失败，点击查看',
+    }[update.status]
+    if (!label) return null
+    return { label, click: showUpdate || show }
+  }
 
   const refresh = () => {
     const has = !!player.title
@@ -49,6 +64,8 @@ function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode
       { label: '下一首', enabled: has, click: () => command('next') },
       { type: 'separator' },
       { label: '显示群晖音乐', click: show },
+      updateItem(),
+      { label: '检查更新…', click: checkUpdate },
       {
         label: '悬浮球',
         submenu: BALL_MODES.map(([mode, label]) => ({ label, type: 'radio', checked: getBallMode() === mode, click: () => setBallMode(mode) })),
@@ -63,12 +80,14 @@ function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode
       { label: '关闭窗口时最小化到托盘', type: 'checkbox', checked: getCloseToTray(), click: (item) => setCloseToTray(item.checked) },
       { type: 'separator' },
       { label: '退出', click: quit },
-    ]))
+    ].filter(Boolean)))
   }
 
   // Windows 上单击托盘图标打开窗口，右键弹出菜单
   tray.on('click', show)
   tray.on('double-click', show)
+  // 点击“发现新版本”的气泡时直接打开更新对话框
+  tray.on('balloon-click', () => (update && showUpdate ? showUpdate() : show()))
   refresh()
 
   return {
@@ -88,6 +107,10 @@ function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode
     // 仅 Windows 支持气泡通知
     balloon(title, content) {
       if (process.platform === 'win32') tray.displayBalloon({ iconType: 'info', title, content })
+    },
+    setUpdate(state) {
+      update = state && state.latestVersion ? state : null
+      refresh()
     },
     destroy: () => tray.destroy(),
   }

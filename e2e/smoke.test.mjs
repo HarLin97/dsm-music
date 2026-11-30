@@ -4,7 +4,9 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -17,6 +19,47 @@ const SERVER = `127.0.0.1:${PORT}`
 const userData = mkdtempSync(join(tmpdir(), 'dsm-e2e-'))
 let mock, app, win
 
+// 假的 GitHub Releases / 下载服务器：在线更新测试不访问真实 GitHub。
+const UPDATE_VERSION = '9.9.9'
+const UPDATE_EXE = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(4094, 7)])
+const UPDATE_SHA = createHash('sha256').update(UPDATE_EXE).digest('hex')
+const UPDATE_ASSET_PATH = `/HarLin97/dsm-music/releases/download/v${UPDATE_VERSION}/DSM-Music-Setup-${UPDATE_VERSION}.exe`
+let updatePort = 0
+const updateRequests = { api: 0, download: 0 }
+const updateServer = createServer((req, res) => {
+  if (req.url === '/repos/HarLin97/dsm-music/releases/latest') {
+    updateRequests.api++
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify({
+      tag_name: `v${UPDATE_VERSION}`,
+      body: '### 测试更新\n\n- 新增在线升级',
+      published_at: '2026-11-30T00:00:00Z',
+      html_url: `http://127.0.0.1:${updatePort}/release`,
+      assets: [{
+        name: `DSM-Music-Setup-${UPDATE_VERSION}.exe`,
+        size: UPDATE_EXE.length,
+        browser_download_url: `http://127.0.0.1:${updatePort}${UPDATE_ASSET_PATH}`,
+        digest: `sha256:${UPDATE_SHA}`,
+      }],
+    }))
+    return
+  }
+  if (req.url === UPDATE_ASSET_PATH) {
+    updateRequests.download++
+    res.setHeader('content-type', 'application/octet-stream')
+    res.setHeader('content-length', String(UPDATE_EXE.length))
+    res.end(UPDATE_EXE)
+    return
+  }
+  if (req.url === '/release') {
+    res.setHeader('content-type', 'text/html')
+    res.end('<html><title>release</title></html>')
+    return
+  }
+  res.statusCode = 404
+  res.end('not found')
+})
+
 const windows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => ({ kind: w.webContents.getURL().includes('ball.html') ? 'ball' : w.webContents.getURL().includes('lyrics.html') ? 'lyrics' : 'main', visible: w.isVisible() })))
 const mainVisible = async () => (await windows()).find((w) => w.kind === 'main')?.visible
 const ballVisible = async () => !!(await windows()).find((w) => w.kind === 'ball')?.visible
@@ -27,6 +70,27 @@ const until = async (fn, msg) => {
   assert.fail(msg)
 }
 const poll = { polling: 250 }
+
+// 当前句卡拉 OK 填充：--lp 必须是 0~1 的数字，且背景按文字裁剪为渐变
+async function karaokeFill(page, selector) {
+  const loc = page.locator(selector).first()
+  await loc.waitFor()
+  return loc.evaluate((el) => {
+    const cs = getComputedStyle(el)
+    return {
+      lp: cs.getPropertyValue('--lp').trim(),
+      clip: cs.webkitBackgroundClip || cs.backgroundClip,
+      image: cs.backgroundImage,
+    }
+  })
+}
+
+function assertKaraokeFill(fill) {
+  const p = Number(fill.lp)
+  assert.ok(Number.isFinite(p) && p >= 0 && p <= 1, `--lp 应为 0~1，实际为 "${fill.lp}"`)
+  assert.equal(fill.clip, 'text')
+  assert.match(fill.image, /linear-gradient/)
+}
 
 async function ballPage() {
   for (let i = 0; i < 100; i++) {
@@ -50,7 +114,17 @@ async function launch() {
   app = await _electron.launch({
     executablePath: require('electron'),
     args: [root, ...(process.platform === 'linux' ? ['--no-sandbox'] : [])],
-    env: { ...process.env, NODE_ENV: 'production', DSM_USER_DATA: userData },
+    env: {
+      ...process.env,
+      NODE_ENV: 'production',
+      DSM_USER_DATA: userData,
+      // 更新检查指向本地假 GitHub；禁用自动检查，由测试手动触发。
+      DSM_UPDATE_API_BASE: `http://127.0.0.1:${updatePort}`,
+      DSM_UPDATE_PAGE_BASE: `http://127.0.0.1:${updatePort}`,
+      DSM_UPDATE_MIRRORS: '',
+      DSM_UPDATE_ALLOW_HTTP: '1',
+      DSM_UPDATE_AUTOCHECK: '0',
+    },
   })
   await app.firstWindow()
   for (let i = 0; i < 100 && !(win = app.windows().find((w) => !w.url().includes('ball.html') && !w.url().includes('lyrics.html'))); i++) await new Promise((r) => setTimeout(r, 100))
@@ -58,6 +132,8 @@ async function launch() {
 }
 
 before(async () => {
+  await new Promise((resolve) => updateServer.listen(0, '127.0.0.1', resolve))
+  updatePort = updateServer.address().port
   mock = spawn(process.execPath, [join(root, 'dev/mock-dsm.js')], {
     env: { ...process.env, PORT, MOCK_REQUIRE_OTP: '1', MOCK_OTP: '123456' },
     stdio: ['ignore', 'pipe', 'inherit'],
@@ -72,6 +148,7 @@ before(async () => {
 after(async () => {
   await app?.close().catch(() => {})
   mock?.kill()
+  await new Promise((r) => updateServer.close(r))
   await new Promise((r) => setTimeout(r, 500))
   try { rmSync(userData, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }) } catch {}
 })
@@ -111,6 +188,7 @@ test('浏览歌曲并播放', async () => {
 test('歌词面板显示同步歌词', async () => {
   await win.keyboard.press('Control+L')
   await win.locator('.sidepanel .lyrics.synced .lyric-line').first().waitFor()
+  assertKaraokeFill(await karaokeFill(win, '.sidepanel .lyrics.synced .lyric-line.active .lt-main'))
   await win.keyboard.press('Control+L')
 })
 
@@ -122,6 +200,7 @@ test('悬浮歌词：播放栏按钮可开关浮窗', async () => {
   lp.setDefaultTimeout(15000)
   await lp.locator('.lc').waitFor()
   await lp.locator('.lmain').waitFor()
+  assertKaraokeFill(await karaokeFill(lp, '.lmain-txt.karaoke'))
   await bar.getByRole('button', { name: '关闭悬浮歌词' }).click()
   await until(async () => !(await lyricsVisible()), '关闭后应隐藏悬浮歌词窗口')
 })
@@ -129,6 +208,7 @@ test('悬浮歌词：播放栏按钮可开关浮窗', async () => {
 test('全屏播放页显示歌词', async () => {
   await win.locator('.pb-cover').click()
   await win.locator('.fullplayer.open .fp-side .lyrics.synced .lyric-line').first().waitFor()
+  assertKaraokeFill(await karaokeFill(win, '.fullplayer.open .fp-side .lyrics.synced .lyric-line.active .lt-main'))
   await win.keyboard.press('Escape')
   await win.waitForFunction(() => !document.querySelector('.fullplayer.open'))
 })
@@ -464,6 +544,34 @@ test('悬浮球：主窗口反复显示 / 隐藏后，悬浮球仍可控制', as
   await nextOnBall()
   await app.evaluate(({ app }) => app.emit('second-instance'))
   await until(async () => !(await ballVisible()), '主窗口显示后应隐藏悬浮球')
+})
+
+test('在线更新：检查、显示直连地址并下载校验', async () => {
+  await app.evaluate(({ app }) => app.emit('second-instance'))
+  await until(mainVisible, '主窗口应可见')
+
+  await win.getByRole('button', { name: '账户菜单' }).click()
+  await win.getByRole('menuitem', { name: '检查更新…' }).click()
+
+  const dialog = win.getByRole('dialog', { name: '软件更新' })
+  await dialog.waitFor()
+  await dialog.getByText(`最新版本 ${UPDATE_VERSION}`).waitFor()
+  assert.match(await dialog.locator('.update-notes').innerText(), /测试更新/)
+  await dialog.getByText('直连', { exact: true }).waitFor()
+  await dialog.getByText(`http://127.0.0.1:${updatePort}${UPDATE_ASSET_PATH}`).waitFor()
+
+  await dialog.getByRole('button', { name: '下载并安装' }).click()
+  await dialog.getByText('已下载', { exact: true }).waitFor({ timeout: 15000 })
+  await dialog.getByRole('button', { name: '立即安装并重启' }).waitFor()
+  const file = join(userData, 'updates', `DSM-Music-Setup-${UPDATE_VERSION}.exe`)
+  await until(() => existsSync(file), '安装包应下载到 userData/updates')
+  assert.equal(updateRequests.api, 1, '应只请求一次更新接口')
+  assert.equal(updateRequests.download, 1, '直连成功时不应再请求镜像')
+
+  await dialog.getByRole('button', { name: '关闭' }).click()
+  await dialog.waitFor({ state: 'detached' })
+  const banner = win.locator('.update-banner')
+  if (await banner.count()) await banner.getByRole('button', { name: '稍后提醒' }).click()
 })
 
 test('关闭“最小化到托盘”后，关闭窗口即退出', async () => {

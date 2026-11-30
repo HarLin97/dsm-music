@@ -160,8 +160,8 @@ h1, h2 { margin: 0; }
 @media (max-height: 680px) { :root { --bar-h: 72px; } }
 
 .sidebar { grid-row: 1 / -1; grid-column: 1; } /* 侧栏整列通高，播放栏只在右侧内容区下方 */
-.main-col { grid-row: 1; grid-column: 2; display: grid; grid-template-rows: var(--strip-h) minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--bg); }
-.main-row { display: flex; min-height: 0; min-width: 0; position: relative; overflow: hidden; }
+.main-col { grid-row: 1; grid-column: 2; display: grid; grid-template-rows: var(--strip-h) auto minmax(0, 1fr); min-width: 0; min-height: 0; background: var(--bg); }
+.main-row { grid-row: 3; display: flex; min-height: 0; min-width: 0; position: relative; overflow: hidden; }
 .content { flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; position: relative; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .playerbar { grid-row: 2; grid-column: 2; }
 
@@ -718,12 +718,14 @@ html[data-motion='reduce'] *, html[data-motion='reduce'] *::before, html[data-mo
 .sp-label { font-size: 13px; font-weight: 700; color: var(--text2); padding: 0 4px; }
 
 /* ============ 歌词 ============ */
+/* 注册为 <number> 才能对自定义属性做过渡，让 5Hz 的播放进度在行内点亮时保持连续 */
+@property --lp { syntax: '<number>'; inherits: false; initial-value: 0; }
 .lyrics-wrap { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .lyrics-tools { flex: none; display: flex; justify-content: flex-end; padding: 2px 18px 4px; }
 .tr-btn { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px; border-radius: 13px; font-size: 12.5px; font-weight: 600; color: var(--text2); background: var(--input); transition: background 0.15s, color 0.15s; }
 .tr-btn:hover { color: var(--text); }
 .tr-btn.on { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
-.lyrics { flex: 1; overflow-y: auto; padding: 0 24px; scroll-behavior: smooth; overflow-anchor: none; -webkit-mask-image: linear-gradient(transparent, #000 12%, #000 85%, transparent); overscroll-behavior: contain; }
+.lyrics { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0 24px; scroll-behavior: smooth; overflow-anchor: none; -webkit-mask-image: linear-gradient(transparent, #000 12%, #000 85%, transparent); overscroll-behavior: contain; }
 .lyrics::-webkit-scrollbar { width: 0; }
 .lyrics-pad { height: 30%; }
 .lyric-line { display: flex; flex-direction: column; font-size: 19px; font-weight: 700; line-height: 1.35; padding: 8px 8px; margin: 0 -8px; border-radius: 8px; color: var(--text3); transition: color 0.35s, transform 0.35s, filter 0.35s; transform-origin: left center; overflow-wrap: anywhere; }
@@ -740,7 +742,21 @@ html[data-motion='reduce'] *, html[data-motion='reduce'] *::before, html[data-mo
 .lyrics-wrap.big .tr-btn.on { color: #fff; background: rgba(255, 255, 255, 0.28); }
 .lyrics.big { padding: 0 clamp(16px, 3vw, 40px) 0 10px; }
 .lyrics.big .lyric-line { font-size: clamp(22px, 2.6vw, 34px); font-weight: 800; line-height: 1.3; padding: 12px 16px; color: rgba(255, 255, 255, 0.3); letter-spacing: -0.01em; }
-.lyrics.big .lyric-line.active { color: #fff; transform: scale(1.02); }
+.lyrics.big .lyric-line.active { color: #fff; transform: scale(1.1); }
+/* 当前句按本句时长从左到右点亮（卡拉 OK）：已唱部分实色、未唱部分变暗，
+   --lp 由 Player.jsx 按播放时间写入（0~1）。标题面板用主题色，全屏播放器用白色。 */
+.lyrics.synced { --lp-on: var(--text); --lp-off: var(--text3); }
+.lyrics.big { --lp-on: #fff; --lp-off: rgba(255, 255, 255, 0.36); }
+.lyrics.synced .lyric-line.active .lt-main {
+  align-self: flex-start;
+  max-width: 100%;
+  background-image: linear-gradient(90deg, var(--lp-on) calc(var(--lp) * 100% - 7px), var(--lp-off) calc(var(--lp) * 100% + 7px));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+  transition: --lp 0.22s linear;
+}
 .lyrics.big .lyric-line:hover { background: rgba(255, 255, 255, 0.08); }
 .lyrics.big .lyric-line.show-sub .lt-sub-wrap { opacity: 0.68; }
 .lyrics.big:not(.synced) .lyric-line { color: rgba(255, 255, 255, 0.85); font-size: clamp(18px, 2vw, 24px); }
@@ -748,3 +764,54 @@ html[data-motion='reduce'] *, html[data-motion='reduce'] *::before, html[data-mo
 
 .drag-ghost { position: fixed; top: -200px; left: -200px; max-width: 280px; padding: 6px 12px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3); }
 .song-row[draggable='true'] { cursor: grab; }
+
+/* ============ 在线更新 ============ */
+.update-banner {
+  display: flex; align-items: center; gap: 10px; min-width: 0;
+  padding: 8px var(--page-x); background: var(--accent-soft);
+  border-bottom: 1px solid var(--sep); color: var(--text);
+}
+.update-banner .ub-icon { display: flex; flex: none; color: var(--accent); }
+.update-banner .ub-text { flex: 1; min-width: 0; }
+.update-banner .ub-title { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.update-banner .ub-sub { margin-top: 1px; font-size: 11.5px; color: var(--text2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.update-banner .btn { flex: none; height: 28px; padding: 0 12px; font-size: 12.5px; }
+.update-banner .icon-btn { flex: none; }
+.update-banner .update-progress { width: min(420px, 100%); margin-top: 6px; }
+
+.update-progress { height: 4px; border-radius: 2px; background: var(--text3); overflow: hidden; }
+.update-progress > i { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width 0.2s ease; }
+
+.update-dialog { width: min(600px, 100%); max-height: min(84vh, 720px); display: flex; flex-direction: column; }
+.update-dialog:focus { outline: none; }
+.update-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.update-versions { margin-top: 4px; font-size: 12px; color: var(--text2); }
+.update-tag { flex: none; margin-top: 2px; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600; }
+.update-body { flex: 1; min-height: 0; overflow: auto; padding: 2px 2px 0 0; }
+.update-checking { display: flex; align-items: center; gap: 10px; padding: 16px 2px; color: var(--text2); font-size: 13px; }
+.update-latest { display: flex; align-items: center; gap: 8px; padding: 10px 2px; color: var(--text2); font-size: 13px; }
+.update-latest svg { color: var(--accent); }
+.update-muted { padding: 14px 2px; color: var(--text2); font-size: 13px; }
+.update-error { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: rgba(255, 59, 48, 0.1); color: #ff3b30; font-size: 12.5px; line-height: 1.5; }
+.update-notes {
+  margin: 10px 0; padding: 10px 12px; max-height: 210px; overflow: auto;
+  border-radius: 8px; background: var(--input); color: var(--text2);
+  font-size: 12.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.update-download { margin: 10px 0; }
+.update-download-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; font-size: 12px; color: var(--text2); }
+.update-download-top span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.update-download-sub { margin-top: 6px; font-size: 11.5px; color: var(--text3); }
+.update-links-box { margin-top: 12px; }
+.update-section-title { margin-bottom: 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.02em; color: var(--text2); }
+.update-links { display: grid; gap: 5px; }
+.update-link { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; }
+.update-link .name { width: 82px; flex: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); }
+.update-link .url { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text3); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
+.update-link .link-btn { flex: none; font-size: 12px; }
+.update-hint { margin-top: 6px; font-size: 11.5px; line-height: 1.5; color: var(--text3); }
+.update-actions { flex-wrap: wrap; }
+@media (max-width: 720px) {
+  .update-banner { flex-wrap: wrap; }
+  .update-banner .ub-text { flex-basis: 100%; }
+}

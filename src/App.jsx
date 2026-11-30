@@ -9,6 +9,8 @@ import { ContextMenu, Dialog, ErrorBoundary, ScrollCtx, Spinner, Toast } from '.
 import { AppearancePanel, Wallpaper, useActiveWallpaper } from './components/Appearance'
 import { FloatingLyricsSettings } from './components/FloatingLyricsSettings'
 import TagEditor from './components/TagEditor'
+import { UpdateBanner, UpdateDialog } from './components/Update'
+import { initUpdate, useUpdate } from './update'
 import * as Icon from './icons'
 import Login from './pages/Login'
 import Home from './pages/Home'
@@ -49,6 +51,7 @@ function useShortcuts() {
   const navigate = useNavigate()
   useEffect(() => {
     const k = (e) => {
+      if (useUpdate.getState().open) return // 更新对话框打开时不触发全局快捷键
       const p = usePlayer.getState()
       const ui = useUI.getState()
       const mod = e.ctrlKey || e.metaKey
@@ -196,6 +199,7 @@ function Shell() {
       <Sidebar rail={rail} />
       <div className="main-col">
         <NavStrip canToggle={w >= RAIL_BREAKPOINT} />
+        <UpdateBanner />
         <div className="main-row">
           <Main />
           <SidePanel />
@@ -226,10 +230,12 @@ export default function App() {
     }
     window.addEventListener('dsm:auth-lost', lost)
     useUI.getState().loadLyricsPrefs()
-    const off = window.dsm.onLyricsSettings?.(() => useUI.getState().openLyricsSettings())
+    const offLyrics = window.dsm.onLyricsSettings?.(() => useUI.getState().openLyricsSettings())
+    const offUpdate = initUpdate()
     return () => {
       window.removeEventListener('dsm:auth-lost', lost)
-      off?.()
+      offLyrics?.()
+      offUpdate?.()
     }
   }, [restore])
 
@@ -240,6 +246,7 @@ export default function App() {
         {status === 'out' && <Login />}
         {status === 'in' && <Shell />}
         <TagEditor />
+        <UpdateDialog />
         <ContextMenu />
         <Dialog />
         <Toast />

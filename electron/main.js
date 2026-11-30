@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, protocol, net, session, safeStorage, nativeTheme, shell, nativeImage, dialog } = require('electron')
+const { app, BrowserWindow, ipcMain, protocol, net, session, safeStorage, nativeTheme, shell, nativeImage, dialog, clipboard } = require('electron')
 const path = require('path')
 const fs = require('fs')
 const { friendlyError, abortAfter, streamWithIdle } = require('./util')
@@ -9,6 +9,8 @@ const { createBall } = require('./ball')
 const { createLyrics } = require('./lyricsWindow')
 const { createCoverCache, coverKey } = require('./coverCache')
 const { fetchLrclib } = require('./lyricsSource')
+const { createUpdater } = require('./updater')
+const { createUpdateHttp } = require('./updateHttp')
 
 const isDev = process.env.NODE_ENV === 'development'
 const userData = process.env.DSM_USER_DATA
@@ -99,6 +101,7 @@ let mainWindow = null
 let tray = null
 let ball = null
 let lyricsWin = null
+let updater = null
 let mainHidden = false // 主窗口被用户隐藏到托盘或最小化（启动时窗口还没显示出来不算）
 let quitting = false // 为 true 时关闭窗口即退出，不再最小化到托盘
 
@@ -245,6 +248,8 @@ function setupTray() {
       getLyricsOn: lyricsOn,
       setLyricsOn,
       openLyricsSettings,
+      checkUpdate: () => { showMainWindow(); openUpdate(); updater?.check({ manual: true }).catch(() => {}) },
+      showUpdate: openUpdate,
       coverImage,
       quit: quitApp,
     })
@@ -252,6 +257,66 @@ function setupTray() {
     // 某些 Linux 桌面没有托盘区域，此时关闭窗口就直接退出
     console.error('[tray] 创建失败：', e.message)
   }
+}
+
+// ---------- 在线升级 ----------
+// GitHub 加速前缀可用 DSM_UPDATE_MIRRORS 覆盖（逗号分隔），便于测试或临时调整。
+function updateMirrors() {
+  const raw = process.env.DSM_UPDATE_MIRRORS
+  if (raw === undefined) return undefined
+  return raw
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((prefix, i) => ({ id: `env-${i}`, label: `镜像 ${i + 1}`, prefix }))
+}
+
+function setupUpdater() {
+  const http = createUpdateHttp({ net, shell, app, userAgent: app.userAgentFallback })
+  updater = createUpdater({
+    currentVersion: app.getVersion(),
+    repo: process.env.DSM_UPDATE_REPO || 'HarLin97/dsm-music',
+    mirrors: updateMirrors(),
+    adapter: http,
+    storageDir: path.join(app.getPath('userData'), 'updates'),
+    portableFile: process.env.PORTABLE_EXECUTABLE_FILE || '',
+    isPackaged: app.isPackaged,
+    apiBase: process.env.DSM_UPDATE_API_BASE || undefined,
+    pageBase: process.env.DSM_UPDATE_PAGE_BASE || undefined,
+    allowHttp: process.env.DSM_UPDATE_ALLOW_HTTP === '1',
+    autoCheck: readPrefs().updateAutoCheck !== false && process.env.DSM_UPDATE_AUTOCHECK !== '0',
+    onState: (s) => {
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('update:state', s)
+      tray?.setUpdate?.(s)
+    },
+    onNotify: ({ type, state }) => {
+      if (type === 'available') tray?.balloon?.(`发现新版本 ${state.latestVersion}`, '打开群晖音乐即可下载并安装')
+      else if (type === 'downloaded') tray?.balloon?.('新版本已下载', '打开群晖音乐即可安装')
+      else if (type === 'error') tray?.balloon?.('更新下载失败', state.error || '请检查网络后重试')
+    },
+    onInstall: quitApp,
+  })
+  updater.start()
+}
+
+// 主窗口可能是刚创建的，页面还没就绪；发送 update:open 后等渲染进程 ack，
+// 未 ack 才重试。这样既不会漏掉加载中的窗口，也不会在用户已经关掉对话框后再次弹开。
+let updateOpenSeq = 0
+let updateOpenAcked = 0
+function openUpdate() {
+  showMainWindow()
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  const id = ++updateOpenSeq
+  const send = () => {
+    if (id !== updateOpenSeq || updateOpenAcked === id || !mainWindow || mainWindow.isDestroyed()) return
+    mainWindow.webContents.send('update:open', id)
+  }
+  send()
+  const retry = (left) => {
+    if (left <= 0 || id !== updateOpenSeq || updateOpenAcked === id || !mainWindow || mainWindow.isDestroyed()) return
+    setTimeout(() => { send(); retry(left - 1) }, 500)
+  }
+  retry(3)
 }
 
 // 会话失效时的静默续期，并发请求共享同一次
@@ -612,9 +677,52 @@ function registerIpc() {
   })
   ipcMain.handle('lyrics:get-background', () => readImage('lyrics-background', 'background'))
   ipcMain.handle('lyrics:clear-background', () => { fs.rmSync(lyricsBackgroundDir(), { recursive: true, force: true }); lyricsWin?.notifyBackgroundChanged?.(); return true })
-  ipcMain.handle('app:info', () => ({ version: app.getVersion(), electron: process.versions.electron, chrome: process.versions.chrome }))
+  ipcMain.handle('app:info', () => ({
+    version: app.getVersion(),
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    packaged: app.isPackaged,
+    portable: !!process.env.PORTABLE_EXECUTABLE_FILE,
+  }))
   ipcMain.handle('prefs:get', () => readPrefs())
-  ipcMain.handle('prefs:set', (_e, p) => { writePrefs({ ...readPrefs(), ...p }); syncBall(); syncLyrics(); if (p && p.lyricsStyle) lyricsWin?.setStyle(readPrefs().lyricsStyle); tray?.refresh(); return true })
+  ipcMain.handle('prefs:set', (_e, p) => {
+    writePrefs({ ...readPrefs(), ...p })
+    syncBall()
+    syncLyrics()
+    if (p && p.lyricsStyle) lyricsWin?.setStyle(readPrefs().lyricsStyle)
+    if (p && 'updateAutoCheck' in p) updater?.setAutoCheck(p.updateAutoCheck !== false)
+    tray?.refresh()
+    return true
+  })
+  ipcMain.handle('update:state', () => updater?.state() || { status: 'idle', currentVersion: app.getVersion() })
+  ipcMain.handle('update:check', (_e, opts) => updater?.check({ manual: opts?.manual !== false }) || { status: 'error', error: '更新功能未就绪' })
+  ipcMain.handle('update:download', () => updater?.download() || { status: 'error', error: '更新功能未就绪' })
+  ipcMain.handle('update:cancel', () => { updater?.cancel(); return true })
+  ipcMain.handle('update:install', () => updater?.install() || { ok: false, error: '更新功能未就绪' })
+  ipcMain.handle('update:links', () => updater?.links() || { pageUrl: '', direct: '', mirrors: [], name: '', size: 0, digest: null, filePath: '' })
+  ipcMain.handle('update:open-file', async () => {
+    const file = updater?.state()?.filePath
+    if (!file) return { ok: false, error: '安装包不存在' }
+    const error = await shell.openPath(file)
+    return error ? { ok: false, error } : { ok: true }
+  })
+  ipcMain.handle('update:show-folder', () => {
+    const file = updater?.state()?.filePath
+    if (!file) return { ok: false, error: '安装包不存在' }
+    shell.showItemInFolder(file)
+    return { ok: true }
+  })
+  ipcMain.handle('shell:open-external', async (_e, { url } = {}) => {
+    let u
+    try { u = new URL(String(url || '')) } catch { return { ok: false, error: '链接无效' } }
+    if (!['http:', 'https:'].includes(u.protocol)) return { ok: false, error: '不支持的链接' }
+    await shell.openExternal(u.toString())
+    return { ok: true }
+  })
+  ipcMain.handle('clipboard:write', (_e, { text } = {}) => {
+    clipboard.writeText(String(text || ''))
+    return true
+  })
   ipcMain.handle('tray:info', () => ({ available: !!tray, closeToTray: closeToTray(), ballMode: ballMode(), lyricsOn: lyricsOn() }))
   ipcMain.handle('lyrics:get', () => ({ on: lyricsOn(), style: { ...(readPrefs().lyricsStyle || {}) } }))
   ipcMain.handle('lyrics:set-on', (_e, on) => { setLyricsOn(on); return lyricsOn() })
@@ -623,6 +731,9 @@ function registerIpc() {
   ipcMain.on('lyrics:reset-position', () => lyricsWin?.resetPosition())
   ipcMain.on('player:state', (_e, s) => { tray?.setPlayer(s); ball?.setState(s); lyricsWin?.setState(s) })
 
+  ipcMain.on('update:open-ack', (_e, id) => {
+    if (typeof id === 'number' && id === updateOpenSeq) updateOpenAcked = id
+  })
   ipcMain.on('win:minimize', (e) => BrowserWindow.fromWebContents(e.sender)?.minimize())
   ipcMain.on('win:toggle-maximize', (e) => {
     const w = BrowserWindow.fromWebContents(e.sender)
@@ -725,7 +836,7 @@ if (!gotLock) {
 } else {
   // 再次启动（例如双击桌面图标）时，把已在托盘中运行的窗口调出来
   app.on('second-instance', () => app.isReady() && showMainWindow())
-  app.on('before-quit', () => { quitting = true })
+  app.on('before-quit', () => { quitting = true; updater?.dispose() })
   app.whenReady().then(() => {
     dsm = createDsmClient({ fetchImpl: (url, opts) => net.fetch(url, opts) })
     session.defaultSession.setCertificateVerifyProc(verifyCert)
@@ -738,6 +849,7 @@ if (!gotLock) {
     setupTray()
     setupBall()
     setupLyrics()
+    setupUpdater()
     app.on('activate', showMainWindow)
   })
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

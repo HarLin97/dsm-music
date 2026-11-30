@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { api, clearCache } from '../api'
 import { useAuth, useUI } from '../store'
+import { useUpdate } from '../update'
 import { SONG_DRAG_TYPE, songDrag } from './common'
 import { resetCovers } from '../covers'
 import * as Icon from '../icons'
@@ -53,7 +54,18 @@ export default function Sidebar({ rail }) {
     const r = e.currentTarget.getBoundingClientRect()
     const ui = useUI.getState()
     const motion = ui.motion
-    const [tray, coverCache] = await Promise.all([window.dsm.trayInfo?.().catch(() => null), window.dsm.coverCacheStats?.().catch(() => null)])
+    const [tray, coverCache, prefs] = await Promise.all([
+      window.dsm.trayInfo?.().catch(() => null),
+      window.dsm.coverCacheStats?.().catch(() => null),
+      window.dsm.getPrefs?.().catch(() => null),
+    ])
+    const autoUpdate = prefs?.updateAutoCheck !== false
+    const update = useUpdate.getState().state
+    const checkUpdates = () => useUpdate.getState().check()
+    const setAutoUpdate = async (on) => {
+      await window.dsm.setPrefs({ updateAutoCheck: on })
+      useUI.getState().showToast(on ? '已开启自动检查更新' : '已关闭自动检查更新')
+    }
     const setBallMode = (mode) => window.dsm.setPrefs({ ballMode: mode }).then(() => ui.showToast({ always: '悬浮球将始终显示', hidden: '主窗口隐藏或最小化时显示悬浮球', off: '已关闭悬浮球' }[mode]))
     const setCloseToTray = (on) => window.dsm.setPrefs({ closeToTray: on }).then(() => ui.showToast(on ? '关闭窗口后将停留在系统托盘' : '关闭窗口将退出应用'))
     useUI.getState().openMenu(rail ? r.right + 8 : r.left, rail ? r.bottom : r.top - 8, [
@@ -86,6 +98,13 @@ export default function Sidebar({ rail }) {
       },
       { label: '刷新资料库', onClick: () => { clearCache(); ui.loadPlaylists(); window.dispatchEvent(new CustomEvent('dsm:refresh')) } },
       coverCache && { label: `清除封面缓存（${fmtBytes(coverCache.bytes)}）`, disabled: !coverCache.count, onClick: clearCovers },
+      '-',
+      update && ['available', 'downloading', 'downloaded', 'error'].includes(update.status) && {
+        label: update.status === 'downloaded' ? `安装新版本 ${update.latestVersion}…` : update.status === 'downloading' ? `正在下载新版本 ${update.latestVersion}…` : update.status === 'error' ? '更新失败，点击查看…' : `发现新版本 ${update.latestVersion}…`,
+        onClick: () => useUpdate.getState().showDialog(),
+      },
+      { label: '检查更新…', onClick: checkUpdates },
+      { label: '自动检查更新', checked: autoUpdate, onClick: () => setAutoUpdate(!autoUpdate) },
       { label: '关于群晖音乐', onClick: showAbout },
       '-',
       { label: '退出登录', icon: Icon.Logout, danger: true, onClick: () => ui.openDialog({ title: '退出登录？', message: '将清除本机保存的登录信息。', confirmText: '退出', danger: true, onConfirm: logout }) },

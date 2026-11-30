@@ -282,7 +282,7 @@ function createLyrics({ preload, menuPreload, load, readPrefs, writePrefs, comma
       alwaysOnTop: true,
       focusable: false,
       show: false,
-      title: '飞牛音乐 · 悬浮歌词',
+      title: '群晖音乐 · 悬浮歌词',
       webPreferences: { preload, contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
     })
     w.setAlwaysOnTop(true, 'floating')

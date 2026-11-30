@@ -538,6 +538,14 @@ function broadcast() {
     }
   }
   const frame = lyricFrame(lyricLines, s.currentTime + 0.25)
+  // 悬浮歌词窗口只显示当前句，这里把当前句的起止时间一起下发，供行内进度（卡拉 OK）本地推算。
+  const curLine = frame.index >= 0 ? lyricLines[frame.index] : null
+  const nextLine = frame.index >= 0 ? lyricLines[frame.index + 1] : null
+  const songDuration = s.duration || song?.duration || 0
+  const lyricStart = curLine && curLine.time >= 0 ? curLine.time : -1
+  const lyricEnd = curLine
+    ? (nextLine && nextLine.time > curLine.time ? nextLine.time : Math.max(songDuration, curLine.time + 2))
+    : -1
   const state = {
     title: song?.title || '',
     artist: song?.artist || '',
@@ -554,6 +562,8 @@ function broadcast() {
     hasTranslation: hasTranslation(lyricLines),
     hasNext: hasNextLyric(lyricLines),
     lyricIndex: frame.index,
+    lyricStart,
+    lyricEnd,
     lyricTrans: frame.lyricTrans,
     nextLyric: frame.nextLyric,
     nextLyricTrans: frame.nextLyricTrans,

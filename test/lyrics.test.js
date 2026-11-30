@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../src/api.js'
-import { firstNonEmpty, hasTranslation, lineAt, loadLyrics, lyricFrame, lyricPlaceholder, toLines, withTimeout } from '../src/lyrics.js'
+import { firstNonEmpty, hasTranslation, lineAt, lineProgress, loadLyrics, lyricFrame, lyricPlaceholder, progressBetween, toLines, withTimeout } from '../src/lyrics.js'
 
 describe('歌词', () => {
   const lines = toLines('[00:01.00]一\n[00:05.00]二\n[00:09.00]三')
@@ -16,6 +16,39 @@ describe('歌词', () => {
     const plain = toLines('第一行\n\n第二行')
     expect(plain).toEqual([{ time: -1, text: '第一行' }, { time: -1, text: '第二行' }])
     expect(lineAt(plain, 10)).toBe(-1)
+  })
+
+  describe('lineProgress 行内进度', () => {
+    const lines = [{ time: 10, text: '一' }, { time: 20, text: '二' }, { time: 30, text: '三' }]
+    it('按本句到下一句的时长线性推进', () => {
+      expect(lineProgress(lines, 0, 9)).toBe(0)
+      expect(lineProgress(lines, 0, 10)).toBe(0)
+      expect(lineProgress(lines, 0, 15)).toBeCloseTo(0.5)
+      expect(lineProgress(lines, 1, 25)).toBeCloseTo(0.5)
+      expect(lineProgress(lines, 0, 18)).toBeCloseTo(0.8)
+    })
+    it('不会超过 1，也不为负', () => {
+      expect(lineProgress(lines, 0, 100)).toBe(1)
+      expect(lineProgress(lines, 1, 0)).toBe(0)
+    })
+    it('最后一句用歌曲总时长兜底，缺失时假设持续 2 秒', () => {
+      expect(lineProgress(lines, 2, 31, 40)).toBeCloseTo(0.1)
+      expect(lineProgress(lines, 2, 32, 0)).toBeCloseTo(1)
+      expect(lineProgress(lines, 2, 30, 0)).toBe(0)
+    })
+    it('越界或没有同步时间时返回 0', () => {
+      expect(lineProgress(lines, -1, 15)).toBe(0)
+      expect(lineProgress(lines, 9, 15)).toBe(0)
+      expect(lineProgress([{ time: -1, text: '纯文本' }], 0, 15)).toBe(0)
+    })
+    it('progressBetween 供悬浮歌词按起止时间直接推算', () => {
+      expect(progressBetween(10, 20, 5)).toBe(0)
+      expect(progressBetween(10, 20, 15)).toBeCloseTo(0.5)
+      expect(progressBetween(10, 20, 30)).toBe(1)
+      expect(progressBetween(-1, 20, 15)).toBe(0)
+      expect(progressBetween(10, 10, 15)).toBe(0)
+      expect(progressBetween(10, 0, 15)).toBe(0)
+    })
   })
 
   it('至少 3 个不同时间点存在同时间歌词组时，才合并为原文 + 译文', () => {

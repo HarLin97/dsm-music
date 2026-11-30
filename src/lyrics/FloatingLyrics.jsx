@@ -8,11 +8,11 @@
 // - 当前句原文锚定在胶囊顶部：译文、下一句只是它下面的独立行，开关不会带动原文
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import SPEC from '../../electron/lyricsVisualSpec.json'
-import { lyricPlaceholder } from '../lyrics'
+import { lyricPlaceholder, progressBetween } from '../lyrics'
 
 const bridge = window.lyricsWin
 const { defaultStyle: DEFAULT_STYLE, fontStacks: FONT_STACKS } = SPEC
-const EMPTY_STATE = { title: '', lyric: '', lyricTrans: '', nextLyric: '', nextLyricTrans: '', nextNextLyric: '', nextNextLyricTrans: '', lyricsReady: false, hasLyrics: false, hasTranslation: false, hasNext: false, playing: false, currentTime: 0, at: 0, duration: 0, palette: 'red' }
+const EMPTY_STATE = { title: '', lyric: '', lyricTrans: '', nextLyric: '', nextLyricTrans: '', nextNextLyric: '', nextNextLyricTrans: '', lyricsReady: false, hasLyrics: false, hasTranslation: false, hasNext: false, playing: false, currentTime: 0, at: 0, duration: 0, lyricStart: -1, lyricEnd: -1, palette: 'red' }
 // 控制条显隐完全由主进程按光标位置驱动（离开胶囊 / 按钮 3s 后隐藏），页面只镜像 active 状态。
 
 // ---------- 演示模式：在普通浏览器里打开 lyrics.html?demo 预览界面（无 Electron） ----------
@@ -28,6 +28,8 @@ const DEMO_STATE = demo && {
   playing: demo.get('playing') !== '0',
   duration: 240,
   currentTime: 96,
+  lyricStart: 90,
+  lyricEnd: 105,
   at: Date.now(),
 }
 const DEMO_STYLE = demo && {
@@ -143,6 +145,7 @@ export default function FloatingLyrics() {
   const shown = !!active // 控制条是否显示（显隐延迟由主进程统一管理）
   const lineRef = useRef(null)
   const capRef = useRef(null)
+  const textRef = useRef(null)
 
   const s = style || DEFAULT_STYLE
   const vertical = !!s.vertical
@@ -157,6 +160,8 @@ export default function FloatingLyrics() {
   const showNext = !!s.showNext && !!state.hasNext
   const transText = upcoming ? state.nextLyricTrans : state.lyricTrans
   const nextText = upcoming ? state.nextNextLyric : state.nextLyric
+  // 只有当前句真正有时间戳时才做行内点亮；前奏 / 伴奏时显示的是下一句预告，不能按当前句计时。
+  const karaoke = !!state.lyric && state.lyricStart >= 0 && state.lyricEnd > state.lyricStart
 
   // 行 / 列开关时，主进程已经按“靠近边框的边不动”把窗口移到位；
   // 这里让胶囊从旧尺寸和反向位移滑到最终尺寸，避免边框和已有歌词闪现。
@@ -175,21 +180,26 @@ export default function FloatingLyrics() {
     return () => anim.cancel()
   }, [layout.anim, layout.cap])
 
-  // 进度线：播放中按时间推算，不依赖每秒广播
+  // 进度线：播放中按时间推算，不依赖每秒广播；当前句的行内点亮（卡拉 OK）也在这里同步推进
   useEffect(() => {
-    const el = lineRef.current
-    if (!el) return
+    const bar = lineRef.current
+    const txt = textRef.current
+    if (!bar && !txt) return
     const draw = () => {
       const t = state.currentTime + (state.playing ? (Date.now() - state.at) / 1000 : 0)
-      const p = state.duration > 0 ? Math.min(1, Math.max(0, t / state.duration)) : 0
-      // 沿贴边方向生长：左右边用纵向，上下边用横向
-      el.style.transform = (edge === 'left' || edge === 'right') ? `scaleY(${p})` : `scaleX(${p})`
+      if (bar) {
+        const p = state.duration > 0 ? Math.min(1, Math.max(0, t / state.duration)) : 0
+        // 沿贴边方向生长：左右边用纵向，上下边用横向
+        bar.style.transform = (edge === 'left' || edge === 'right') ? `scaleY(${p})` : `scaleX(${p})`
+      }
+      // 没有当前句（前奏 / 伴奏 / 无歌词）时 lyricStart 为 -1，progressBetween 返回 0
+      txt?.style.setProperty('--lp', String(progressBetween(state.lyricStart, state.lyricEnd, t)))
     }
     draw()
     if (!state.playing) return
     const id = setInterval(draw, 250)
     return () => clearInterval(id)
-  }, [state.currentTime, state.at, state.playing, state.duration, edge, s.showProgress])
+  }, [state.currentTime, state.at, state.playing, state.duration, state.lyricStart, state.lyricEnd, edge, s.showProgress])
 
   const startResize = (dir) => (e) => {
     if (e.button !== 0) return
@@ -295,7 +305,9 @@ export default function FloatingLyrics() {
         >
           <div className="ldrag" aria-hidden="true" />
           <div className="lrows">
-            <div className={`lmain${verticalClass(main)}${upcoming ? ' upcoming' : ''}`} title={state.lyric || state.nextLyric || state.title || ''}>{main}</div>
+            <div className={`lmain${verticalClass(main)}${upcoming ? ' upcoming' : ''}`} title={state.lyric || state.nextLyric || state.title || ''}>
+              <span ref={textRef} className={`lmain-txt${karaoke ? ' karaoke' : ''}`}>{main}</span>
+            </div>
             <div className={`lsub-wrap ${showTrans ? 'on' : ''}`} aria-hidden={!showTrans}>
               <div className={`lsub${verticalClass(transText)}`}>{transText}</div>
             </div>

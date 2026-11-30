@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { usePlayer, useUI, useCurrent } from '../store'
 import { fmtTime, useCoverColor, useViewport } from '../lib'
-import { hasTranslation, lineAt, loadLyrics, peekLyrics } from '../lyrics'
+import { hasTranslation, lineAt, lineProgress, loadLyrics, peekLyrics } from '../lyrics'
 import { Cover, Seg, Spinner, useSongMenu } from './common'
 import { closeFullPlayer, openFullPlayer } from '../motion'
 import * as Icon from '../icons'
@@ -286,6 +286,7 @@ export function LyricsView({ song, big = false }) {
   const synced = lines.length && lines[0].time >= 0
 
   const active = useMemo(() => lineAt(lines, time + 0.25), [time, lines])
+  const progress = synced && active >= 0 ? lineProgress(lines, active, time, song?.duration || 0) : 0
   const hasTrans = useMemo(() => hasTranslation(lines), [lines])
   const showTrans = translation && hasTrans
 
@@ -373,7 +374,7 @@ export function LyricsView({ song, big = false }) {
               style={big && synced && i !== active ? { filter: `blur(${d * 0.6}px)` } : undefined}
               onClick={() => synced && l.time >= 0 && (seek(l.time), (userScroll.current = 0))}
             >
-              <span className="lt-main">{l.text || '♪'}</span>
+              <span className="lt-main" style={synced && i === active ? { '--lp': progress } : undefined}>{l.text || '♪'}</span>
               {l.translation && <span className="lt-sub-wrap" aria-hidden={!showTrans}><span className="lt-sub">{l.translation}</span></span>}
             </div>
           )
