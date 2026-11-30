@@ -1,7 +1,7 @@
 {
   "name": "dsm-music",
-  "version": "0.3.0",
-  "description": "群晖音乐 Windows 桌面客户端 · Apple Music 风格（基于 FN-Music-Apple 修改）",
+  "version": "0.4.0",
+  "description": "群晖音乐桌面客户端 · Apple Music 风格（基于 FN-Music-Apple 修改）",
   "main": "electron/main.js",
   "author": "dsm-music",
   "license": "MIT",
@@ -26,6 +26,8 @@
     "screenshots": "vite build && node scripts/screenshots.mjs",
     "promo": "vite build && node scripts/promo/capture.mjs && node scripts/promo/render.mjs",
     "dist": "vite build && electron-builder --win --publish never",
+    "dist:linux": "vite build && electron-builder --linux --x64 --arm64 --publish never",
+    "dist:mac": "vite build && electron-builder --mac --x64 --arm64 --publish never",
     "dist:cn": "vite build && cross-env ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ electron-builder --win --publish never"
   },
   "devDependencies": {
@@ -49,6 +51,7 @@
     "zustand": "^5.0.15"
   },
   "productName": "群晖音乐",
+  "desktopName": "dsm-music.desktop",
   "build": {
     "appId": "com.dsmusic.desktop",
     "productName": "群晖音乐",
@@ -91,6 +94,38 @@
     },
     "portable": {
       "artifactName": "DSM-Music-Portable-${version}.${ext}"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "AudioVideo",
+      "maintainer": "dsm-music <dsm-music@users.noreply.github.com>",
+      "executableName": "dsm-music",
+      "syncDesktopName": true,
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "artifactName": "DSM-Music-${version}-${arch}.${ext}",
+      "desktop": {
+        "entry": {
+          "Name": "群晖音乐",
+          "Comment": "群晖 Audio Station 桌面客户端",
+          "Categories": "AudioVideo;Audio;Player;"
+        }
+      }
+    },
+    "mac": {
+      "icon": "build/icon.png",
+      "category": "public.app-category.music",
+      "target": [
+        "dmg",
+        "zip"
+      ],
+      "artifactName": "DSM-Music-${version}-${arch}.${ext}",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "darkModeSupport": true
     }
   },
   "engines": {

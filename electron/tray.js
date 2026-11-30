@@ -33,14 +33,14 @@ const BALL_MODES = [['always', '始终显示'], ['hidden', '主窗口隐藏时�
  * @param {(coverId: string) => Promise<Electron.NativeImage | null>} o.coverImage  当前歌曲封面（用于菜单）
  * @param {() => void} o.quit
  */
-function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode, setBallMode, getLyricsOn, setLyricsOn, openLyricsSettings, checkUpdate, showUpdate, coverImage, quit }) {
+function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode, setBallMode, getLyricsOn, setLyricsOn, openLyricsSettings, checkUpdate, showUpdate, updateSupported = true, coverImage, quit }) {
   const tray = new Tray(trayIcon())
   let player = { title: '', artist: '', coverId: '', playing: false }
   let cover = null // 当前歌曲的封面缩略图（菜单图标）
   let update = null // 主进程更新器的最新状态
 
   const updateItem = () => {
-    if (!update) return null
+    if (!updateSupported || !update) return null
     const label = {
       available: `发现新版本 ${update.latestVersion}，点击下载`,
       downloading: `正在下载新版本 ${update.latestVersion}…`,
@@ -65,7 +65,7 @@ function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode
       { type: 'separator' },
       { label: '显示群晖音乐', click: show },
       updateItem(),
-      { label: '检查更新…', click: checkUpdate },
+      updateSupported && { label: '检查更新…', click: checkUpdate },
       {
         label: '悬浮球',
         submenu: BALL_MODES.map(([mode, label]) => ({ label, type: 'radio', checked: getBallMode() === mode, click: () => setBallMode(mode) })),

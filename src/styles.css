@@ -171,7 +171,7 @@ h1, h2 { margin: 0; }
   border-bottom: 1px solid transparent; -webkit-app-region: drag; z-index: 4;
   transition: border-color 0.2s, background 0.2s;
 }
-.platform-win32 .navstrip { padding-right: 150px; } /* 给 Windows 窗口控制按钮留出位置 */
+.platform-win32 .navstrip, .platform-linux .navstrip { padding-right: 150px; } /* 给 Windows / Linux 的窗口控制按钮留出位置 */
 .navstrip.scrolled { border-bottom-color: var(--sep); background: var(--strip-bg); backdrop-filter: saturate(180%) blur(20px); }
 .ns-left { display: flex; align-items: center; gap: 2px; flex: none; }
 .ns-left .icon-btn { -webkit-app-region: no-drag; }

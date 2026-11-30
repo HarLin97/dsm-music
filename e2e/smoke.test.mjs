@@ -124,6 +124,7 @@ async function launch() {
       DSM_UPDATE_MIRRORS: '',
       DSM_UPDATE_ALLOW_HTTP: '1',
       DSM_UPDATE_AUTOCHECK: '0',
+      DSM_UPDATE_FORCE: '1', // 非 Windows CI 上仍然验证检查/下载流程（不执行安装）
     },
   })
   await app.firstWindow()

@@ -1,5 +1,20 @@
 # 更新日志
 
+## 0.4.0
+
+### 新功能
+
+- 新增 Linux 与 macOS 打包，Release 同时提供 Windows、Linux、macOS 安装包：
+  - Linux：AppImage / deb，x64 与 arm64。
+  - macOS：dmg / zip，Intel（x64）与 Apple Silicon（arm64）。
+- Linux / macOS 版隐藏应用内更新入口（在线升级目前只实现 Windows 安装包），请到 Releases 手动下载对应平台版本。
+
+### 说明
+
+- macOS 包未签名、未公证；首次打开需右键“打开”，或在“系统设置 → 隐私与安全性”中允许。
+- Linux AppImage 需先 `chmod +x`；deb 可用 `sudo apt install ./DSM-Music-*.deb` 安装。
+- Windows 仍为 x64 安装版 + 便携版。
+
 ## 0.3.0
 
 ### 新功能

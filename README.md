@@ -1,11 +1,11 @@
-# 群晖音乐 · Apple Music 风格 Windows 客户端
+# 群晖音乐 · Apple Music 风格桌面客户端
 
 [![Release](https://img.shields.io/github/v/release/HarLin97/dsm-music?style=flat-square)](https://github.com/HarLin97/dsm-music/releases)
 
-为群晖 DSM 的 **Audio Station** 打造的 Windows 桌面播放器，界面仿照 Apple Music。Electron + React 实现，直接对接 DSM Web API。
+为群晖 DSM 的 **Audio Station** 打造的桌面播放器，界面仿照 Apple Music。Electron + React 实现，直接对接 DSM Web API；提供 Windows、Linux 与 macOS 版本。
 
 > [!NOTE]
-> 本项目是由独立开发者开发的**第三方** Windows 客户端，并非群晖科技官方产品，与群晖科技及 Apple Inc. 均无隶属、授权或合作关系。截图与宣传片中的曲目、专辑、艺人与封面均为演示用的虚构内容。
+> 本项目是由独立开发者开发的**第三方**桌面客户端，并非群晖科技官方产品，与群晖科技及 Apple Inc. 均无隶属、授权或合作关系。截图与宣传片中的曲目、专辑、艺人与封面均为演示用的虚构内容。
 
 ## 来源与致谢
 
@@ -56,18 +56,24 @@
 
 ## 下载
 
-在 Releases 页面下载 `DSM-Music-Setup-*.exe`（安装版）或 `DSM-Music-Portable-*.exe`（便携版）。
+在 Releases 页面下载对应平台的文件：
+
+- **Windows x64**：`DSM-Music-Setup-*.exe`（安装版）或 `DSM-Music-Portable-*.exe`（便携版）。
+- **Linux x64 / arm64**：`DSM-Music-*-x86_64.AppImage` / `DSM-Music-*-aarch64.AppImage`，或对应的 `-amd64.deb` / `-arm64.deb`。
+- **macOS Intel / Apple Silicon**：`DSM-Music-*-x64.dmg`、`DSM-Music-*-arm64.dmg`，或 `.zip`。
+
+macOS 包未签名、未公证，首次打开需右键“打开”，或在“系统设置 → 隐私与安全性”中允许。Linux AppImage 需先 `chmod +x`；deb 可用 `sudo apt install ./DSM-Music-*.deb` 安装。
 
 ### 在线升级
 
-0.3.0 起应用内置在线升级：启动后约 12 秒检查一次 GitHub Releases，之后每 6 小时检查一次；也可以在账户菜单或托盘菜单里手动“检查更新”。发现新版本后：
+在线升级目前只支持 Windows：启动后约 12 秒检查一次 GitHub Releases，之后每 6 小时检查一次；也可以在账户菜单或托盘菜单里手动“检查更新”。发现新版本后：
 
 1. 主窗口顶部显示更新横幅，托盘弹出气泡提醒；点“下载并安装”开始下载。
 2. 下载先尝试 GitHub 直连，失败后按顺序切换 `gh-proxy.com`、`ghproxy.net`、`ghfast.top`、`moeyy`、`ghproxy.cc` 等国内镜像；对话框里同时列出全部直连/镜像地址，可以复制到浏览器或下载工具。
 3. 下载完成后按发布方提供的 SHA-256 校验，并确认是有效的 Windows 可执行文件。
 4. 安装版使用 NSIS 静默安装并自动重启；便携版会把新文件复制到当前 exe 所在目录，退出后启动新版本。
 
-GitHub API 未登录时每小时最多 60 次请求，因此自动检查限制为每 6 小时一次。旧版本（0.3.0 之前的版本，包括 0.1.x）没有内置更新器，需要手动下载一次 0.3.0，之后即可在线升级。下载地址、镜像列表和状态机设计见 `electron/updater.js`。
+GitHub API 未登录时每小时最多 60 次请求，因此自动检查限制为每 6 小时一次。旧版本（0.3.0 之前的版本，包括 0.1.x）没有内置更新器，需要手动下载一次最新版（当前 0.4.0），之后即可在线升级。Linux / macOS 版请在 Releases 手动下载对应架构的新版本。下载地址、镜像列表和状态机设计见 `electron/updater.js`。
 
 ## 开发
 
@@ -77,8 +83,12 @@ GitHub API 未登录时每小时最多 60 次请求，因此自动检查限制�
 npm install
 npm run dev          # Vite 热更新 + Electron
 npm start            # 构建后以生产模式运行
-npm run dist         # 打包 release/ 下的安装版与便携版 exe
+npm run dist         # 打包 Windows x64 安装版 + 便携版
+npm run dist:linux   # 打包 Linux AppImage + deb（x64 / arm64）
+npm run dist:mac     # 打包 macOS dmg + zip（x64 / arm64）
 ```
+
+Linux / macOS 包建议在对应系统或 GitHub Actions 上构建；Windows 上只保证 Windows 打包可用。
 
 ### 检查与测试
 

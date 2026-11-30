@@ -250,6 +250,7 @@ function setupTray() {
       openLyricsSettings,
       checkUpdate: () => { showMainWindow(); openUpdate(); updater?.check({ manual: true }).catch(() => {}) },
       showUpdate: openUpdate,
+      updateSupported: updateSupported(),
       coverImage,
       quit: quitApp,
     })
@@ -260,6 +261,10 @@ function setupTray() {
 }
 
 // ---------- 在线升级 ----------
+// 应用内升级目前只实现 Windows 安装包；Linux / macOS 请到 Releases 手动下载。
+// DSM_UPDATE_FORCE=1 仅用于 e2e/开发时在非 Windows 上验证检查与下载流程。
+const updateSupported = () => process.platform === 'win32' || process.env.DSM_UPDATE_FORCE === '1'
+
 // GitHub 加速前缀可用 DSM_UPDATE_MIRRORS 覆盖（逗号分隔），便于测试或临时调整。
 function updateMirrors() {
   const raw = process.env.DSM_UPDATE_MIRRORS
@@ -272,6 +277,10 @@ function updateMirrors() {
 }
 
 function setupUpdater() {
+  if (!updateSupported()) {
+    updater = null
+    return
+  }
   const http = createUpdateHttp({ net, shell, app, userAgent: app.userAgentFallback })
   updater = createUpdater({
     currentVersion: app.getVersion(),
@@ -683,6 +692,7 @@ function registerIpc() {
     chrome: process.versions.chrome,
     packaged: app.isPackaged,
     portable: !!process.env.PORTABLE_EXECUTABLE_FILE,
+    updateSupported: updateSupported(),
   }))
   ipcMain.handle('prefs:get', () => readPrefs())
   ipcMain.handle('prefs:set', (_e, p) => {
@@ -694,11 +704,11 @@ function registerIpc() {
     tray?.refresh()
     return true
   })
-  ipcMain.handle('update:state', () => updater?.state() || { status: 'idle', currentVersion: app.getVersion() })
-  ipcMain.handle('update:check', (_e, opts) => updater?.check({ manual: opts?.manual !== false }) || { status: 'error', error: '更新功能未就绪' })
-  ipcMain.handle('update:download', () => updater?.download() || { status: 'error', error: '更新功能未就绪' })
+  ipcMain.handle('update:state', () => updater?.state() || { status: 'idle', currentVersion: app.getVersion(), updateSupported: updateSupported() })
+  ipcMain.handle('update:check', (_e, opts) => updater?.check({ manual: opts?.manual !== false }) || { status: 'error', updateSupported: updateSupported(), error: '当前平台暂不支持应用内更新，请到 Releases 页面手动下载' })
+  ipcMain.handle('update:download', () => updater?.download() || { status: 'error', error: '当前平台暂不支持应用内更新' })
   ipcMain.handle('update:cancel', () => { updater?.cancel(); return true })
-  ipcMain.handle('update:install', () => updater?.install() || { ok: false, error: '更新功能未就绪' })
+  ipcMain.handle('update:install', () => updater?.install() || { ok: false, error: '当前平台暂不支持应用内更新，请到 Releases 页面手动下载' })
   ipcMain.handle('update:links', () => updater?.links() || { pageUrl: '', direct: '', mirrors: [], name: '', size: 0, digest: null, filePath: '' })
   ipcMain.handle('update:open-file', async () => {
     const file = updater?.state()?.filePath

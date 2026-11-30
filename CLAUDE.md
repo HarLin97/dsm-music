@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project
 
-群晖音乐 (DSM Music) is an Electron + React 19 Windows desktop client for Synology DSM Audio Station, styled after Apple Music. It talks to the DSM Web API (`/webapi/entry.cgi`, `SYNO.AudioStation.*`). No TypeScript, no bundler aliases; UI copy and code comments are Chinese.
+群晖音乐 (DSM Music) is an Electron + React 19 desktop client (Windows, Linux, macOS) for Synology DSM Audio Station, styled after Apple Music. It talks to the DSM Web API (`/webapi/entry.cgi`, `SYNO.AudioStation.*`). No TypeScript, no bundler aliases; UI copy and code comments are Chinese.
 
 ## Commands
 
@@ -19,7 +19,9 @@ npm run lint         # ESLint over everything
 npm test             # Vitest unit tests (test/**/*.test.js)
 npm run test:e2e     # vite build + node:test e2e against dev/mock-dsm.js
 npm run check        # lint + unit tests + build
-npm run dist         # electron-builder → release/ (Windows nsis + portable)
+npm run dist         # electron-builder → release/ (Windows x64 nsis + portable)
+npm run dist:linux   # Linux AppImage + deb, x64 + arm64 (build on Linux/CI)
+npm run dist:mac     # macOS dmg + zip, x64 + arm64 (build on macOS/CI)
 npm run mock         # DSM Audio Station mock on :5666 (127.0.0.1:5666, demo/demo)
 npm run probe        # real-NAS probe, needs DSM_SERVER/DSM_ACCOUNT/DSM_PASSWORD
 ```
@@ -77,7 +79,7 @@ Cover IDs are `song:<id>` (real Audio Station only supports `getsongcover`; albu
 - The ball (`electron/ball.js`, `src/ball/`) is a separate transparent always-on-top window. It never calls the API itself: the main window's `usePlayer.subscribe(broadcast)` sends state via `player:state` (including current lyric line), and main forwards UI commands back as `player:command`. Geometry math (screen anchoring, clamping, multi-monitor layout, capsule sizing) lives in the pure CJS module `electron/ballGeometry.js` with unit tests — extend that rather than embedding calculations in the window code.
 - Lyrics: `src/lyrics.js` requests NAS `getlyrics` immediately but only waits 600 ms for it, while kicking off LRCLIB (`window.dsm.lyricsExternal`, main-process proxy in `electron/lyricsSource.js`) after 250 ms in parallel. If embedded lyrics miss, NAS `searchlyrics` and LRCLIB race; the first non-empty result wins. All stages have short timeouts (NAS 4–5 s, LRCLIB 6 s) so a slow NAS cannot block the fallback. The floating lyrics window (`electron/lyricsWindow.js`, `src/lyrics/`) receives the same `player:state`; geometry/layout is testable in `electron/lyricsGeometry.js`.
 - Tray (`electron/tray.js`) mirrors playback controls and preferences (`closeToTray`, `ballMode`, `lyricsOn`), and shows an update item when a new release is available.
-- Online updates: `electron/updater.js` is the testable state machine (semver compare, GitHub release/asset parsing, direct → mirror fallback, SHA-256/size/PE verification, persisted `pending-<kind>.json`, installer cleanup, bounded retry, install decisions). `checking` is a separate flag so `available`/`downloaded` is not replaced during a check. `electron/updateHttp.js` is the injected adapter built on Electron `net` so downloads follow the system proxy; it has connect/idle/total timeouts, validates every redirect hop, and uses `net.request` (not `net.fetch`) for the `releases/latest` 302 fallback because Electron 44's `net.fetch` gives an empty `Response.url` in manual redirect mode. The main process checks `api.github.com/repos/HarLin97/dsm-music/releases/latest` on startup (~12 s) and every 6 h, with `releases/latest` redirect and mirror-prefixed API as fallbacks; `DSM_UPDATE_REPO`, `DSM_UPDATE_API_BASE`, `DSM_UPDATE_PAGE_BASE`, `DSM_UPDATE_MIRRORS`, `DSM_UPDATE_ALLOW_HTTP` and `DSM_UPDATE_AUTOCHECK` exist for tests/overrides. Renderer state lives in `src/update.js`; `src/components/Update.jsx` renders the banner/dialog. Main broadcasts `update:state` and `update:open`. Install uses `app.relaunch` to start the NSIS installer with `/S --updated --force-run` after the app exits; portable copies the new exe beside the old one and relaunches that. This avoids temp batch files and their Chinese-path encoding problems.
+- Online updates: `electron/updater.js` is the testable state machine (semver compare, GitHub release/asset parsing, direct → mirror fallback, SHA-256/size/PE verification, persisted `pending-<kind>.json`, installer cleanup, bounded retry, install decisions). It is **Windows-only**: `setupUpdater` is skipped on other platforms, the renderer hides update entries via `appInfo.updateSupported`, and `DSM_UPDATE_FORCE=1` is only for e2e/dev checks on Linux. `checking` is a separate flag so `available`/`downloaded` is not replaced during a check. `electron/updateHttp.js` is the injected adapter built on Electron `net` so downloads follow the system proxy; it has connect/idle/total timeouts, validates every redirect hop, and uses `net.request` (not `net.fetch`) for the `releases/latest` 302 fallback because Electron 44's `net.fetch` gives an empty `Response.url` in manual redirect mode. The main process checks `api.github.com/repos/HarLin97/dsm-music/releases/latest` on startup (~12 s) and every 6 h, with `releases/latest` redirect and mirror-prefixed API as fallbacks; `DSM_UPDATE_REPO`, `DSM_UPDATE_API_BASE`, `DSM_UPDATE_PAGE_BASE`, `DSM_UPDATE_MIRRORS`, `DSM_UPDATE_ALLOW_HTTP` and `DSM_UPDATE_AUTOCHECK` exist for tests/overrides. Renderer state lives in `src/update.js`; `src/components/Update.jsx` renders the banner/dialog. Main broadcasts `update:state` and `update:open`. Install uses `app.relaunch` to start the NSIS installer with `/S --updated --force-run` after the app exits; portable copies the new exe beside the old one and relaunches that. This avoids temp batch files and their Chinese-path encoding problems.
 
 ### Testing structure
 
@@ -92,5 +94,5 @@ Cover IDs are `song:<id>` (real Audio Station only supports `getsongcover`; albu
 - `electron/main.js` sets an ASCII-only `userAgentFallback` before `app.whenReady()` — some NAS gateways error on non-ASCII request headers. Do not remove.
 - `npm run dev` relies on Vite on exactly `localhost:5173`; production `loadFile`s from `dist/` with `base: './'`.
 - Closing the main window hides to tray on Windows by default (pref `closeToTray`); `quitting` distinguishes real exit. Single-instance lock focuses the existing window.
-- The app is Windows-first: title-bar overlay, DPAPI, NSIS/portable targets. Guard platform-specific APIs.
+- The app is Windows-first but ships Linux/macOS packages: title-bar overlay, DPAPI, NSIS/portable and the in-app updater are Windows-specific; guard platform-specific APIs. The release workflow builds Windows x64, Linux x64/arm64 (AppImage/deb) and macOS x64/arm64 (dmg/zip, unsigned).
 - Version releases are automated: bump `package.json` **and** add a matching `## x.y.z` section to `CHANGELOG.md`. The Release workflow extracts that section, so a missing heading fails the release; `-` in the version means prerelease.

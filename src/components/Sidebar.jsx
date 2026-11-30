@@ -54,11 +54,13 @@ export default function Sidebar({ rail }) {
     const r = e.currentTarget.getBoundingClientRect()
     const ui = useUI.getState()
     const motion = ui.motion
-    const [tray, coverCache, prefs] = await Promise.all([
+    const [tray, coverCache, prefs, info] = await Promise.all([
       window.dsm.trayInfo?.().catch(() => null),
       window.dsm.coverCacheStats?.().catch(() => null),
       window.dsm.getPrefs?.().catch(() => null),
+      window.dsm.appInfo?.().catch(() => null),
     ])
+    const updateSupported = info?.updateSupported !== false
     const autoUpdate = prefs?.updateAutoCheck !== false
     const update = useUpdate.getState().state
     const checkUpdates = () => useUpdate.getState().check()
@@ -99,12 +101,12 @@ export default function Sidebar({ rail }) {
       { label: '刷新资料库', onClick: () => { clearCache(); ui.loadPlaylists(); window.dispatchEvent(new CustomEvent('dsm:refresh')) } },
       coverCache && { label: `清除封面缓存（${fmtBytes(coverCache.bytes)}）`, disabled: !coverCache.count, onClick: clearCovers },
       '-',
-      update && ['available', 'downloading', 'downloaded', 'error'].includes(update.status) && {
+      updateSupported && update && ['available', 'downloading', 'downloaded', 'error'].includes(update.status) && {
         label: update.status === 'downloaded' ? `安装新版本 ${update.latestVersion}…` : update.status === 'downloading' ? `正在下载新版本 ${update.latestVersion}…` : update.status === 'error' ? '更新失败，点击查看…' : `发现新版本 ${update.latestVersion}…`,
         onClick: () => useUpdate.getState().showDialog(),
       },
-      { label: '检查更新…', onClick: checkUpdates },
-      { label: '自动检查更新', checked: autoUpdate, onClick: () => setAutoUpdate(!autoUpdate) },
+      updateSupported && { label: '检查更新…', onClick: checkUpdates },
+      updateSupported && { label: '自动检查更新', checked: autoUpdate, onClick: () => setAutoUpdate(!autoUpdate) },
       { label: '关于群晖音乐', onClick: showAbout },
       '-',
       { label: '退出登录', icon: Icon.Logout, danger: true, onClick: () => ui.openDialog({ title: '退出登录？', message: '将清除本机保存的登录信息。', confirmText: '退出', danger: true, onConfirm: logout }) },
