@@ -129,7 +129,8 @@ jobs:
       fail-fast: false
       matrix:
         arch: [x64, arm64]
-    runs-on: macos-14
+    # 当前仓库可用的 arm64 macOS runner 不受支持，使用 x64 runner 交叉构建两个架构。
+    runs-on: macos-13
     env:
       CSC_IDENTITY_AUTO_DISCOVERY: false
     steps:
