@@ -1,7 +1,7 @@
 // LRCLIB 歌词兜底：只在 NAS 没有歌词时使用。
 // 网络请求由主进程执行，渲染进程不直连外网；歌曲标题/艺人/专辑/时长会发给 LRCLIB。
 const LRCLIB = 'https://lrclib.net'
-const UA = 'DSMusic/0.1 (https://github.com/HarLin97/dsm-music-apple)'
+const UA = 'DSMusic/0.1 (https://github.com/HarLin97/dsm-music)'
 
 function lrclibSearchUrl({ title, artist } = {}) {
   const u = new URL(LRCLIB + '/api/search')
