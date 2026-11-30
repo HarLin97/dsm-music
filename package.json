@@ -1,17 +1,17 @@
 {
-  "name": "dsm-music-desktop",
+  "name": "dsm-music-apple",
   "version": "0.1.1",
   "description": "群晖音乐 Windows 桌面客户端 · Apple Music 风格（基于 FN-Music-Apple 修改）",
   "main": "electron/main.js",
-  "author": "DSM Music",
+  "author": "dsm-music-apple",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/HarLin97/dsh-music-apple.git"
+    "url": "git+https://github.com/HarLin97/dsm-music-apple.git"
   },
-  "homepage": "https://github.com/HarLin97/dsh-music-apple#readme",
+  "homepage": "https://github.com/HarLin97/dsm-music-apple#readme",
   "bugs": {
-    "url": "https://github.com/HarLin97/dsh-music-apple/issues"
+    "url": "https://github.com/HarLin97/dsm-music-apple/issues"
   },
   "scripts": {
     "dev": "concurrently -k \"vite\" \"wait-on http://localhost:5173 && cross-env NODE_ENV=development electron .\"",

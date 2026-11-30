@@ -1,6 +1,6 @@
 # 群晖音乐 · Apple Music 风格 Windows 客户端
 
-[![Release](https://img.shields.io/github/v/release/HarLin97/dsh-music-apple?style=flat-square)](https://github.com/HarLin97/dsh-music-apple/releases)
+[![Release](https://img.shields.io/github/v/release/HarLin97/dsm-music-apple?style=flat-square)](https://github.com/HarLin97/dsm-music-apple/releases)
 
 为群晖 DSM 的 **Audio Station** 打造的 Windows 桌面播放器，界面仿照 Apple Music。Electron + React 实现，直接对接 DSM Web API。
 
