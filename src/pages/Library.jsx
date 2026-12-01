@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
-import { useUI } from '../store'
+import { useAuth, useUI } from '../store'
+import { loadRecent, removeRecentSongs, resolveRecent } from '../history'
 import { useAsync } from '../lib'
 import { AlbumCard, ArtistCard, PlaylistCard } from '../components/Cards'
 import SongList from '../components/SongList'
@@ -97,6 +98,43 @@ export function Songs() {
           <div className="count-line">{total || items.length} 首歌曲{!done && ` · 已载入 ${items.length}`}</div>
           <SongList songs={items} sortable />
         </>
+      )}
+    </div>
+  )
+}
+
+export function RecentlyPlayed() {
+  const server = useAuth((s) => s.server)
+  const [items, setItems] = useState(null)
+  const [error, setError] = useState(null)
+
+  const load = useCallback(() => {
+    api.songs()
+      .then((library) => { setItems(resolveRecent(loadRecent(server), library)); setError(null) })
+      .catch((e) => { setItems(null); setError(e) })
+  }, [server])
+  useEffect(() => { load() }, [load])
+
+  const remove = (picked) => {
+    const ids = new Set(picked.map((x) => x.id))
+    setItems((s) => s.filter((x) => !ids.has(x.id)))
+    removeRecentSongs(server, [...ids])
+  }
+
+  return (
+    <div className="page">
+      <PageHeader title="最近播放">
+        {items && items.length > 0 && <PlayButtons songs={items} />}
+      </PageHeader>
+      {!items && !error && <Loading />}
+      {error && <ErrorBox error={error} onRetry={load} />}
+      {items && !items.length && <Empty title="还没有最近播放" sub="播放过的歌曲会显示在这里。" icon={Icon.Clock} />}
+      {items && items.length > 0 && (
+        <SongList
+          songs={items}
+          sortable
+          extraMenu={(picked) => [{ label: '从最近播放中移除', icon: Icon.Trash, danger: true, onClick: () => remove(picked) }]}
+        />
       )}
     </div>
   )
