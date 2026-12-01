@@ -487,13 +487,13 @@ async function tagEditorRequest(fields) {
   return json
 }
 
-async function serveCover(u, target) {
+async function serveCover(u, target, prio) {
   try {
     const q = u.searchParams
     const method = q.get('method') || ''
     const kind = method === 'getalbumcover' ? 'album' : method === 'getartistcover' ? 'artist' : 'song'
     const key = coverKey(state.base, `${kind}:${q.get('id') || ''}`, q.get('size') || '')
-    const r = await covers.get(key, target)
+    const r = await covers.get(key, target, prio)
     const status = coverSessionStatus(r.status, r.type, r.body)
     if (status !== r.status) {
       return new Response(r.body, {
@@ -525,7 +525,9 @@ function registerProxy() {
     if (request.method !== 'GET' && request.method !== 'HEAD' && !(request.method === 'POST' && isWrite)) return new Response('method not allowed', { status: 405 })
     if (!api.startsWith('SYNO.AudioStation.')) return new Response('forbidden', { status: 403 })
 
-    if (covers && request.method === 'GET' && api === 'SYNO.AudioStation.Cover') return serveCover(u, target)
+    if (covers && request.method === 'GET' && api === 'SYNO.AudioStation.Cover') {
+      return serveCover(u, target, request.headers.get('x-dsm-prio') === '1')
+    }
 
     const headers = new Headers()
     for (const h of ['range', 'content-type', 'accept', 'if-none-match', 'if-modified-since']) {

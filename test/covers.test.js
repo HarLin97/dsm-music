@@ -78,3 +78,55 @@ describe('封面错误分类', () => {
     a.release()
   })
 })
+
+function fakeFetch() {
+  const calls = []
+  let gate = null
+  const impl = (url) => {
+    calls.push(String(url))
+    const p = gate ? gate.promise : Promise.resolve()
+    return p.then(() => new Response(new Blob([new Uint8Array([1])], { type: 'image/png' }), { status: 200, headers: { 'content-type': 'image/png' } }))
+  }
+  impl.calls = calls
+  impl.hold = () => { let release; gate = { promise: new Promise((r) => (release = r)) }; return () => { gate = null; release() } }
+  return impl
+}
+function query(url) {
+  return new URL('http:' + String(url).slice(4)).searchParams
+}
+
+describe('封面排队优先级', () => {
+  it('当前歌曲（prio）排到屏幕内封面之前', async () => {
+    const f = fakeFetch()
+    vi.stubGlobal('fetch', f)
+    const release = f.hold()
+    const held = []
+    for (const id of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']) {
+      const { promise, release: rel } = mod.acquireCover('song:' + id, 160)
+      held.push({ promise, rel })
+    }
+    const hot = mod.acquireCover('song:cur', 160, true)
+    await vi.waitFor(() => expect(f.calls).toHaveLength(6))
+    release()
+    await Promise.all([...held.map((x) => x.promise), hot.promise])
+    expect(f.calls.map((u) => query(u).get('id'))).toEqual(['a', 'b', 'c', 'd', 'e', 'f', 'cur', 'g', 'h'])
+    held.forEach((x) => x.rel())
+    hot.release()
+  })
+
+  it('prio 请求带上给主进程的排队标记', async () => {
+    const seen = []
+    const impl = (url, opt) => {
+      seen.push({ prio: opt?.headers?.['x-dsm-prio'], size: query(url).get('size') })
+      return Promise.resolve(new Response(new Blob(['x'], { type: 'image/png' }), { status: 200 }))
+    }
+    vi.stubGlobal('fetch', impl)
+    mod.prefetchCover('song:p1', 600)
+    await vi.waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toEqual({ prio: undefined, size: 'medium' })
+    const hot = mod.acquireCover('song:p2', 160, true)
+    await hot.promise
+    expect(seen[1]).toEqual({ prio: '1', size: 'small' })
+    hot.release()
+  })
+})

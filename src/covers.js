@@ -26,7 +26,7 @@ function entryOf(id, size) {
   const k = `${scope}|${id}@${size || ''}`
   let e = entries.get(k)
   if (!e) {
-    entries.set(k, (e = { k, id, size, refs: 0, vis: 0, seq: 0, retry: 0, reauth: false, status: 'idle', url: '', subs: new Set() }))
+    entries.set(k, (e = { k, id, size, refs: 0, vis: 0, prio: 0, seq: 0, retry: 0, reauth: false, status: 'idle', url: '', subs: new Set() }))
     if (!byId.has(id)) byId.set(id, new Set())
     byId.get(id).add(e)
   }
@@ -88,13 +88,14 @@ function request(e) {
   pump()
 }
 
-// 取下一个：屏幕内的优先，其次按请求先后
+// 取下一个：当前歌曲 > 屏幕内 > 预加载，同级按请求先后
+const tier = (e) => (e.prio > 0 ? 2 : e.vis > 0 ? 1 : 0)
 function pump() {
   while (active < CONCURRENCY && queue.size) {
     let best = null
     for (const e of queue) {
       if (e.refs === 0) { queue.delete(e); e.status = 'idle'; continue } // 已无人等待，放弃
-      if (!best || (e.vis > 0 && best.vis === 0) || ((e.vis > 0) === (best.vis > 0) && e.seq < best.seq)) best = e
+      if (!best || tier(e) > tier(best) || (tier(e) === tier(best) && e.seq < best.seq)) best = e
     }
     if (!best) return
     queue.delete(best)
@@ -119,7 +120,10 @@ async function fetchCover(e) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT)
   try {
-    return await fetch(coverUrl(e.id, e.size), { signal: controller.signal })
+    return await fetch(coverUrl(e.id, e.size), {
+      signal: controller.signal,
+      headers: e.prio > 0 ? { 'x-dsm-prio': '1' } : undefined,
+    })
   } finally {
     clearTimeout(timer)
   }
@@ -183,14 +187,15 @@ const touch = (e) => { entries.delete(e.k); entries.set(e.k, e) }
  * 加载封面并占用它，返回 { url, release }；url 为空串表示没有封面。
  * 用完调用 release()，之后 url 可能被回收。
  */
-export function acquireCover(id, size) {
+export function acquireCover(id, size, prio = false) {
   if (!id) return { promise: Promise.resolve(''), release() {} }
   const ready = doneAtLeast(id, size)
   const e = ready || entryOf(id, size)
   e.refs++
   e.vis++ // 主动请求的封面（当前歌曲等）按屏幕内处理，优先加载
+  if (prio) e.prio++
   let released = false
-  const release = () => { if (!released) { released = true; e.refs--; e.vis--; e.subs.delete(check); if (e.refs === 0) clearRetry(e) } }
+  const release = () => { if (!released) { released = true; e.refs--; e.vis--; if (prio) e.prio--; e.subs.delete(check); if (e.refs === 0) clearRetry(e) } }
   let resolve
   const promise = new Promise((r) => (resolve = r))
   const check = () => {
@@ -229,7 +234,7 @@ function observe(el, rootMargin, cb) {
  * 供 <Cover> 使用：只在元素接近屏幕时加载，屏幕内的优先。
  * 返回 { status, url, placeholder }；placeholder 是内存中已有的较小尺寸，可先显示。
  */
-export function useCover(ref, coverId, size) {
+export function useCover(ref, coverId, size, prio = false) {
   const [, force] = useReducer((n) => n + 1, 0)
   const [near, setNear] = useState(false)
   const [visible, setVisible] = useState(false)
@@ -249,17 +254,19 @@ export function useCover(ref, coverId, size) {
     const ph = target.status === 'done' ? null : doneSmaller(coverId, size)
     const held = ph ? [target, ph] : [target]
     held.forEach((e) => { e.refs++; touch(e) })
+    if (prio) target.prio++
     target.subs.add(force)
     plan.current = { target, ph }
     request(target)
     force()
     return () => {
       held.forEach((e) => e.refs--)
+      if (prio) target.prio--
       target.subs.delete(force)
       if (target.refs === 0) clearRetry(target)
       plan.current = null
     }
-  }, [coverId, size, near])
+  }, [coverId, size, near, prio])
 
   useEffect(() => {
     const t = plan.current?.target

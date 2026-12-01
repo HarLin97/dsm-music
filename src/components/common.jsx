@@ -13,9 +13,9 @@ export const SONG_DRAG_TYPE = 'application/x-fnmusic-songs'
 
 // ---------- 封面（加载、排队与缓存见 src/covers.js） ----------
 // size：显示尺寸（px，用于布局）；px：向服务器请求的图片尺寸（160 / 600 / 1024），列表小图用 160 可大幅减少流量
-export function Cover({ coverId, size, px = 600, round, className = '', alt = '', icon = 'note' }) {
+export function Cover({ coverId, size, px = 600, round, className = '', alt = '', icon = 'note', prio = false }) {
   const ref = useRef(null)
-  const { status, url, placeholder } = useCover(ref, coverId, px)
+  const { status, url, placeholder } = useCover(ref, coverId, px, prio)
   const [shown, setShown] = useState(false)
   const imgRef = useRef(null)
   // 磁盘缓存命中时 blob 可能在 <img> 挂载前就已解码（useCoverColor 也预解码同一个 blob），
