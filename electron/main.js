@@ -513,7 +513,9 @@ function registerProxy() {
     // 代理只服务于 Audio Station 接口：读请求走 GET，歌单写操作允许 POST。
     // 不能让渲染层借它访问 DSM 其它 API 或发任意写请求。
     const isPlaylistWrite = api === 'SYNO.AudioStation.Playlist' && ['create', 'rename', 'delete', 'updatesongs'].includes(method)
-    if (request.method !== 'GET' && request.method !== 'HEAD' && !(request.method === 'POST' && isPlaylistWrite)) return new Response('method not allowed', { status: 405 })
+    const isSongWrite = api === 'SYNO.AudioStation.Song' && method === 'setrating'
+    const isWrite = isPlaylistWrite || isSongWrite
+    if (request.method !== 'GET' && request.method !== 'HEAD' && !(request.method === 'POST' && isWrite)) return new Response('method not allowed', { status: 405 })
     if (!api.startsWith('SYNO.AudioStation.')) return new Response('forbidden', { status: 403 })
 
     if (covers && request.method === 'GET' && api === 'SYNO.AudioStation.Cover') return serveCover(u, target)
@@ -527,8 +529,8 @@ function registerProxy() {
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD'
     let body = hasBody ? await request.arrayBuffer() : undefined
     // 自定义协议的 POST body 在部分 Electron/Windows 组合下无法可靠透传；
-    // 歌单写请求的参数同时在 URL 里，直接用 URL 查询串重建表单 body。
-    if (isPlaylistWrite) {
+    // 写请求的参数都在 URL 里，直接用 URL 查询串重建表单 body。
+    if (isWrite) {
       body = new URLSearchParams(u.searchParams).toString()
       headers.set('content-type', 'application/x-www-form-urlencoded')
     }
