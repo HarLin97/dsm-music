@@ -76,6 +76,11 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
       window.removeEventListener('dsm:favorites-changed', h)
     }
   }, [])
+  // songs 变新（页面重新拉取/刷新）时丢弃旧的增量覆盖，以新列表为准；
+  // Search 的 songs 引用在红心切换时不变，因此仍然依赖覆盖来重绘。
+  useEffect(() => {
+    setFavOverrides((m) => (m.size ? new Map() : m))
+  }, [songs])
   const reorderRef = useRef({ onReorder, canReorder })
   reorderRef.current = { onReorder, canReorder }
 

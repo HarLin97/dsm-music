@@ -288,6 +288,51 @@ test('喜欢的歌曲：红心添加与移除', async () => {
   await win.getByText('已从“喜欢的歌曲”移除').waitFor()
   await win.locator('.songlist .t1').getByText(playedTitle, { exact: true }).waitFor({ state: 'detached' })
   await win.getByText('还没有喜欢的歌曲').waitFor()
+
+  // 回归：喜欢列表里还有别的歌时，用播放栏重新喜欢刚移除的当前歌曲。
+  // SongList 不会卸载，旧的 A:false 覆盖若不清除会盖住重新拉取到的 favorite:true。
+  await nav.getByRole('link', { name: '歌曲', exact: true }).click()
+  await win.getByRole('heading', { name: '歌曲' }).waitFor()
+  const otherRow = win.locator('.songlist .song-row:not(.song-head)').nth(1)
+  await otherRow.waitFor()
+  await otherRow.hover()
+  await otherRow.getByRole('button', { name: '喜欢', exact: true }).click()
+  await win.getByText('已添加到“喜欢的歌曲”').waitFor()
+
+  await nav.getByRole('link', { name: '喜欢的歌曲', exact: true }).click()
+  await win.getByRole('heading', { name: '喜欢的歌曲' }).waitFor()
+  const bar = win.getByRole('contentinfo', { name: '播放器' })
+
+  // 先把当前歌曲加回来，再从喜欢页移除；列表里还有另一首，SongList 保持挂载
+  await bar.getByRole('button', { name: '喜欢', exact: true }).click()
+  await win.locator('.songlist .t1').getByText(playedTitle, { exact: true }).waitFor()
+  const rowA = win.locator('.songlist .song-row:not(.song-head)').first()
+  await rowA.waitFor()
+  assert.equal(await rowA.locator('.t1').innerText(), playedTitle)
+  await rowA.hover()
+  await rowA.getByRole('button', { name: '取消喜欢', exact: true }).click()
+  await win.getByText('已从“喜欢的歌曲”移除').waitFor()
+  await win.locator('.songlist .t1').getByText(playedTitle, { exact: true }).waitFor({ state: 'detached' })
+
+  // 播放栏重新喜欢：A 不在当前列表 ref 中，事件被跳过；重新拉取的列表必须覆盖旧状态
+  await bar.getByRole('button', { name: '喜欢', exact: true }).click()
+  await win.locator('.songlist .t1').getByText(playedTitle, { exact: true }).waitFor()
+  const readded = win.locator('.songlist .song-row:not(.song-head)').first()
+  await readded.waitFor()
+  assert.equal(await readded.locator('.t1').innerText(), playedTitle)
+  await readded.getByRole('button', { name: '取消喜欢', exact: true }).waitFor()
+
+  // 清理：移除两首，恢复空列表
+  await readded.hover()
+  await readded.getByRole('button', { name: '取消喜欢', exact: true }).click()
+  await win.getByText('已从“喜欢的歌曲”移除').waitFor()
+  await win.locator('.songlist .t1').getByText(playedTitle, { exact: true }).waitFor({ state: 'detached' })
+  const otherFav = win.locator('.songlist .song-row:not(.song-head)').first()
+  await otherFav.waitFor()
+  await otherFav.hover()
+  await otherFav.getByRole('button', { name: '取消喜欢', exact: true }).click()
+  await win.getByText('已从“喜欢的歌曲”移除').waitFor()
+  await win.getByText('还没有喜欢的歌曲').waitFor()
 })
 
 test('批量喜欢：多选两首并出现在喜欢页', async () => {
