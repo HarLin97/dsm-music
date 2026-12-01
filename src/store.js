@@ -5,6 +5,7 @@ import { shuffled, clearCoverColors } from './lib'
 import { hasNextLyric, hasTranslation, lyricFrame, loadLyrics } from './lyrics'
 import { applyMotion } from './motion'
 import { DEFAULT_WALLPAPER, applyPalette, isPalette } from './appearance'
+import { recordPlay } from './history'
 
 const LS = {
   get(k, d) { try { const v = localStorage.getItem('dsm:' + k); return v === null ? d : JSON.parse(v) } catch { return d } },
@@ -15,6 +16,8 @@ const LS = {
 const audio = new Audio()
 audio.preload = 'auto'
 let pendingSeek = 0
+// 当前这次加载是否已计入最近播放。缓冲恢复会再次触发 playing，不能重复记录。
+let reportedPlayId = ''
 
 // 整理菜单项：去掉假值，合并连续分隔线，去掉首尾分隔线（子菜单同理）
 function tidyMenu(items) {
@@ -271,6 +274,7 @@ export const usePlayer = create((set, get) => ({
 
   _load(song, autoplay = true, start = 0) {
     pendingSeek = 0
+    reportedPlayId = ''
     audio.src = streamUrl(song.id)
     audio.currentTime = 0
     if (start > 0) {
@@ -478,6 +482,11 @@ audio.addEventListener('play', () => usePlayer.setState({ playing: true }))
 audio.addEventListener('pause', () => usePlayer.setState({ playing: false }))
 audio.addEventListener('playing', () => {
   usePlayer.setState({ loading: false, playing: true })
+  const song = usePlayer.getState().queue[usePlayer.getState().index]
+  if (song?.id && song.id !== reportedPlayId) {
+    reportedPlayId = song.id
+    recordPlay(useAuth.getState().server, song)
+  }
 })
 audio.addEventListener('waiting', () => usePlayer.setState({ loading: true }))
 audio.addEventListener('ended', () => usePlayer.getState().next(true))
