@@ -385,10 +385,10 @@ h1, h2 { margin: 0; }
 /* ============ 歌曲列表（列随容器宽度收起） ============ */
 .songlist { container: sl / inline-size; outline: none; }
 .song-row {
-  --cols: minmax(0, 2.4fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 52px 34px;
+  --cols: minmax(0, 2.4fr) minmax(0, 1.3fr) minmax(0, 1.3fr) 34px 52px 34px;
   display: grid; grid-template-columns: var(--cols); align-items: center; height: 52px; padding: 0 8px; border-radius: 6px; gap: 0 10px;
 }
-.v-album .song-row { --cols: 44px minmax(0, 1fr) 52px 34px; }
+.v-album .song-row { --cols: 44px minmax(0, 1fr) 34px 52px 34px; }
 .song-space > .song-row { position: absolute; left: 0; right: 0; top: 0; }
 .song-head { position: sticky; top: 0; z-index: 2; height: 34px; font-size: 12px; color: var(--text2); font-weight: 500; background: var(--bg); box-shadow: 0 1px 0 var(--sep); border-radius: 0; margin-bottom: 4px; }
 .song-head [role='columnheader'] { display: flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
@@ -436,13 +436,14 @@ h1, h2 { margin: 0; }
 .icon-btn.more { color: var(--accent); }
 
 @container sl (max-width: 780px) {
-  .v-default .song-row { --cols: minmax(0, 2.2fr) minmax(0, 1.3fr) 52px 34px; }
+  .v-default .song-row { --cols: minmax(0, 2.2fr) minmax(0, 1.3fr) 34px 52px 34px; }
   .c-album, .song-head [data-col='album'] { display: none; }
 }
 @container sl (max-width: 520px) {
-  .v-default .song-row { --cols: minmax(0, 1fr) 52px 34px; }
+  .v-default .song-row { --cols: minmax(0, 1fr) 34px 52px 34px; }
   .c-artist, .song-head [data-col='artist'] { display: none; }
   .t2.narrow-only { display: block; }
+  .icon-btn.fav { opacity: 1; }
 }
 
 /* 跳动音柱 */

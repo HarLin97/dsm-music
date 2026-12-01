@@ -3,7 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { Link } from 'react-router-dom'
 import { usePlayer, useUI } from '../store'
 import { fmtTime, reorderSongs } from '../lib'
-import { Cover, SONG_DRAG_TYPE, songDrag, useScrollEl, useSongMenu } from './common'
+import { Cover, HeartIcon, SONG_DRAG_TYPE, songDrag, useScrollEl, useSongMenu } from './common'
 import * as Icon from '../icons'
 
 const ROW = 52
@@ -202,6 +202,7 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
         <div role="columnheader" {...sortProps('title')} data-col="title">歌曲 {arrow('title')}</div>
         {variant === 'default' && <div role="columnheader" {...sortProps('artist')} data-col="artist">艺人 {arrow('artist')}</div>}
         {variant === 'default' && <div role="columnheader" {...sortProps('album')} data-col="album">专辑 {arrow('album')}</div>}
+        <div className="c-fav" aria-hidden="true" />
         <div role="columnheader" {...sortProps('duration')} data-col="time" style={{ textAlign: 'right' }}>时长 {arrow('duration')}</div>
         <div className="c-more" aria-hidden="true" />
       </div>
@@ -237,6 +238,7 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
 
 const Row = memo(function Row({ song, index, top, variant, albumArtist, isCurrent, playing, selected, drop, onSelect, onPlay, onMenu, onDragStart, onDragOver, onDrop, onDragEnd }) {
   const toggle = usePlayer((s) => s.toggle)
+  const toggleFavorite = usePlayer((s) => s.toggleFavorite)
   const showArtist = variant === 'album' && albumArtist && song.artist !== albumArtist
 
   const playBtn = (
@@ -297,6 +299,19 @@ const Row = memo(function Row({ song, index, top, variant, albumArtist, isCurren
       {variant === 'default' && (
         <div className="c-album" role="gridcell" title={song.album}>{song.albumId ? <Link to={`/album/${song.albumId}`} draggable={false} onClick={(e) => e.stopPropagation()}>{song.album}</Link> : song.album}</div>
       )}
+      <div className="c-fav" role="gridcell">
+        <button
+          className={`icon-btn fav ${song.favorite ? 'on' : ''}`}
+          tabIndex={-1}
+          onClick={(e) => { e.stopPropagation(); toggleFavorite(song) }}
+          onDoubleClick={(e) => e.stopPropagation()}
+          title={song.favorite ? '取消喜欢' : '喜欢'}
+          aria-label={song.favorite ? '取消喜欢' : '喜欢'}
+          aria-pressed={!!song.favorite}
+        >
+          <HeartIcon on={song.favorite} size={15} />
+        </button>
+      </div>
       <div className="c-time" role="gridcell">{fmtTime(song.duration)}</div>
       <div className="c-more" role="gridcell">
         <button
