@@ -5,7 +5,7 @@ import { usePlayer, useUI } from '../store'
 import { fmtTotal, useAsync } from '../lib'
 import { AlbumCard, Shelf } from '../components/Cards'
 import SongList from '../components/SongList'
-import { Cover, Empty, ErrorBox, Loading, PlayButtons, usePageTitle, useSongMenu } from '../components/common'
+import { Cover, Empty, ErrorBox, Loading, PlayButtons, useFavoriteSync, usePageTitle, useSongMenu } from '../components/common'
 import { deletePlaylist, renamePlaylist } from '../components/Sidebar'
 import * as Icon from '../icons'
 
@@ -22,6 +22,7 @@ export function AlbumDetail() {
     const s0 = sorted[0]
     return album?.id ? album : { id, name: s0?.album || '专辑', artist: s0?.artist || '', artistId: s0?.artistId, coverId: s0?.coverId, year: s0?.year }
   }, [id])
+  useFavoriteSync(setSongs)
   usePageTitle(album?.name)
 
   if (loading && !album) return <div className="page"><Loading /></div>
@@ -82,6 +83,7 @@ export function ArtistDetail() {
   }, [id])
   const [showAll, setShowAll] = useState(false)
   useEffect(() => setShowAll(false), [id])
+  useFavoriteSync(setSongs)
   usePageTitle(data?.artist?.name)
 
   if (loading && !data) return <div className="page"><Loading /></div>
@@ -140,6 +142,7 @@ export function PlaylistDetail() {
   }, [id])
 
   useEffect(() => { setSongs(null); setError(null); load() }, [load])
+  useFavoriteSync(setSongs)
   useEffect(() => {
     const h = (e) => e.detail === id && load()
     window.addEventListener('dsm:playlist-changed', h)

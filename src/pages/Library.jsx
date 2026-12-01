@@ -6,7 +6,7 @@ import { loadRecent, removeRecentSongs, resolveRecent } from '../history'
 import { useAsync } from '../lib'
 import { AlbumCard, ArtistCard, PlaylistCard } from '../components/Cards'
 import SongList from '../components/SongList'
-import { Empty, ErrorBox, Loading, PageHeader, PlayButtons, Seg, usePageTitle } from '../components/common'
+import { Empty, ErrorBox, Loading, PageHeader, PlayButtons, Seg, useFavoriteSync, usePageTitle } from '../components/common'
 import * as Icon from '../icons'
 
 // 渐进加载全部分页
@@ -84,7 +84,8 @@ export function Artists() {
 }
 
 export function Songs() {
-  const [{ items, error, done, total }, , retry] = useProgressive((onPage) => api.songs(onPage), [])
+  const [{ items, error, done, total }, update, retry] = useProgressive((onPage) => api.songs(onPage), [])
+  useFavoriteSync(update)
   return (
     <div className="page">
       <PageHeader title="歌曲">
@@ -114,6 +115,7 @@ export function RecentlyPlayed() {
       .catch((e) => { setItems(null); setError(e) })
   }, [server])
   useEffect(() => { load() }, [load])
+  useFavoriteSync(setItems)
   useEffect(() => {
     const h = () => load()
     window.addEventListener('dsm:recent-changed', h)
@@ -240,6 +242,7 @@ export function GenreDetail() {
   const name = params.get('name') || id
   const [songs, setSongs] = useState(null)
   const { error, loading } = useAsync(() => api.genreSongs(id, name).then(setSongs), [id])
+  useFavoriteSync(setSongs)
   return (
     <div className="page">
       <PageHeader title={name}>

@@ -424,6 +424,8 @@ export function useSongMenu() {
       many && '-',
       { label: '播放下一首', icon: Icon.PlayNext, onClick: () => p.playNext(songs) },
       { label: '稍后播放', icon: Icon.PlayLater, onClick: () => p.addToQueue(songs) },
+      one && { label: one.favorite ? '取消喜欢' : '喜欢', icon: one.favorite ? Icon.HeartFill : Icon.Heart, onClick: () => p.toggleFavorite(one) },
+      many && { label: '喜欢', icon: Icon.Heart, onClick: () => ui.favoriteSongs(songs) },
       '-',
       {
         label: '添加到播放列表',
