@@ -35,7 +35,10 @@ protocol.registerSchemesAsPrivileged([
 
 // ---------- 会话状态 ----------
 // 群晖登录后拿到 sid + synotoken；did 是“记住此设备”的设备令牌。
-const state = { base: '', account: '', password: '', sid: '', synotoken: '', did: '', apiPaths: {} }
+const state = {
+  base: '', account: '', password: '', sid: '', synotoken: '', did: '', apiPaths: {},
+  playing: false, // 由 player:state 同步，供音频流空闲判定：用户暂停时不掐断流
+}
 let dsm = null // app.whenReady 后创建（依赖 net.fetch）
 
 const storeFile = () => path.join(app.getPath('userData'), 'session.bin')
@@ -555,7 +558,11 @@ function registerProxy() {
         out.set('access-control-allow-origin', '*')
         out.delete('content-encoding')
         out.delete('set-cookie')
-        const stream = streamWithIdle(upstream.body, { idleMs: TIMEOUT.streamIdle, abort: (reason) => controller.abort(reason) })
+        const stream = streamWithIdle(upstream.body, {
+          idleMs: TIMEOUT.streamIdle,
+          abort: (reason) => controller.abort(reason),
+          isPaused: () => state.playing === false,
+        })
         return new Response(stream, { status: upstream.status, statusText: upstream.statusText, headers: out })
       } catch (e) {
         clearTimeout(headerTimer)
@@ -874,7 +881,10 @@ function registerIpc() {
   ipcMain.handle('lyrics:set-style', (_e, patch) => { setLyricsStyle(patch || {}); return readPrefs().lyricsStyle || {} })
   ipcMain.handle('lyrics:reset-style', () => { if (lyricsWin) lyricsWin.resetStyle(); else writePrefs({ ...readPrefs(), lyricsStyle: {} }); return readPrefs().lyricsStyle || {} })
   ipcMain.on('lyrics:reset-position', () => lyricsWin?.resetPosition())
-  ipcMain.on('player:state', (_e, s) => { tray?.setPlayer(s); ball?.setState(s); lyricsWin?.setState(s) })
+  ipcMain.on('player:state', (_e, s) => {
+    state.playing = !!s?.playing
+    tray?.setPlayer(s); ball?.setState(s); lyricsWin?.setState(s)
+  })
 
   ipcMain.on('update:open-ack', (_e, id) => {
     if (typeof id === 'number' && id === updateOpenSeq) updateOpenAcked = id

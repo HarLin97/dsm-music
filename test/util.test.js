@@ -45,6 +45,40 @@ describe('streamWithIdle（音频流保护）', () => {
     expect(cancelled).toBe('换歌')
   })
 
+  it('用户暂停态下空闲超时不掐断流，而是重新计时', async () => {
+    let aborted = null
+    const wrapped = streamWithIdle(stuckStream(), {
+      idleMs: 20,
+      abort: (e) => { aborted = e },
+      isPaused: () => true,
+    })
+    const reader = wrapped.getReader()
+    await reader.read()
+    const hanging = reader.read()
+    await new Promise((r) => setTimeout(r, 65))
+    expect(aborted).toBe(null)
+    reader.cancel('测试结束').catch(() => {})
+    await hanging.catch(() => {})
+  })
+
+  it('解除暂停后空闲超时恢复掐断', async () => {
+    let aborted = null
+    let paused = true
+    const wrapped = streamWithIdle(stuckStream(), {
+      idleMs: 20,
+      abort: (e) => { aborted = e },
+      isPaused: () => paused,
+    })
+    const reader = wrapped.getReader()
+    await reader.read()
+    const hanging = reader.read()
+    await new Promise((r) => setTimeout(r, 65))
+    expect(aborted).toBe(null)
+    paused = false
+    await hanging.catch(() => {})
+    expect(aborted).toBeTruthy()
+  })
+
   it('没有 body 时原样返回', () => {
     expect(streamWithIdle(null, { idleMs: 1, abort: () => {} })).toBe(null)
   })
