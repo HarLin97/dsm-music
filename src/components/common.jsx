@@ -39,6 +39,18 @@ export function Cover({ coverId, size, px = 600, round, className = '', alt = ''
   )
 }
 
+export function HeartIcon({ on, size = 16 }) {
+  const prev = useRef(on)
+  const [pop, setPop] = useState(false)
+  useEffect(() => {
+    let t
+    if (on && !prev.current) { setPop(true); t = setTimeout(() => setPop(false), 700) }
+    prev.current = on
+    return () => clearTimeout(t)
+  }, [on])
+  return <span className={`heart ${pop ? 'pop' : ''}`}>{on ? <Icon.HeartFill size={size} /> : <Icon.Heart size={size} />}</span>
+}
+
 // ---------- 加载 / 错误 / 空 ----------
 export const Spinner = ({ size = 28 }) => (
   <div className="spinner" style={{ width: size, height: size }} role="status" aria-label="加载中">

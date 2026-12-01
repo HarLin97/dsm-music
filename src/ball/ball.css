@@ -232,6 +232,10 @@ button:focus { outline: none; }
 .ctrl:active { background: var(--press); transform: scale(0.86); transition-duration: 0.1s; }
 .ctrl.main { width: 34px; height: 34px; margin: 0 2px; background: var(--primary-bg); color: var(--primary-fg); box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.3); }
 .ctrl.main:hover { background: var(--primary-bg); filter: brightness(1.12); }
+.ctrl.fav { color: var(--text2); }
+.ctrl.fav.on { color: var(--accent); }
+.ctrl.fav.on svg { animation: heart-pop 0.5s var(--spring); }
+@keyframes heart-pop { 0% { transform: scale(0.6); } 60% { transform: scale(1.2); } 100% { transform: scale(1); } }
 .swap { display: grid; place-items: center; animation: swap-in 0.35s var(--spring); }
 
 @keyframes spin { to { transform: rotate(360deg); } }
