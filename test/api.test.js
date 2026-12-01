@@ -209,6 +209,11 @@ describe('喜欢的歌曲（五星评分）', () => {
     expect(liked).toMatchObject({ rating: 5, favorite: true })
     const three = mapSong({ ...songRaw, additional: { ...songRaw.additional, song_rating: { rating: 3 } } })
     expect(three).toMatchObject({ rating: 3, favorite: false })
+    const missing = mapSong({ ...songRaw, additional: { song_tag: songRaw.additional.song_tag, song_audio: songRaw.additional.song_audio } })
+    expect(missing).toMatchObject({ rating: 0, favorite: false })
+    expect(mapSong({ ...songRaw, additional: { ...songRaw.additional, song_rating: { rating: -1 } } })).toMatchObject({ rating: 0 })
+    expect(mapSong({ ...songRaw, additional: { ...songRaw.additional, song_rating: { rating: 9 } } })).toMatchObject({ rating: 5, favorite: true })
+    expect(mapSong({ ...songRaw, additional: { ...songRaw.additional, song_rating: { rating: '5' } } })).toMatchObject({ rating: 5, favorite: true })
   })
 
   it('setFavorite 写入 setrating；favorites 从缓存挑出五星', async () => {
@@ -218,9 +223,9 @@ describe('喜欢的歌曲（五星评分）', () => {
       songRaw,
       { ...songRaw, id: 'music_2', title: '晴天', additional: { ...songRaw.additional, song_rating: { rating: 5 } } },
     ]
-    globalThis.fetch = async (url) => {
+    globalThis.fetch = async (url, opts) => {
       const u = new URL(url)
-      calls.push(u)
+      calls.push({ u, opts })
       if (u.searchParams.get('method') === 'list') {
         return { status: 200, json: async () => ({ success: true, data: { offset: 0, total: songs.length, songs } }) }
       }
@@ -232,13 +237,18 @@ describe('喜欢的歌曲（五星评分）', () => {
     await api.setFavorite('music_1', true)
     expect((await api.favorites()).map((s) => s.id).sort()).toEqual(['music_1', 'music_2'])
 
-    const sets = calls.filter((u) => u.searchParams.get('method') === 'setrating')
-    expect(sets[0].searchParams.get('id')).toBe('music_1')
-    expect(sets[0].searchParams.get('rating')).toBe('5')
-    expect(sets[0].searchParams.get('version')).toBe('3')
-
     await api.setFavorite('music_1', false)
     expect((await api.favorites()).map((s) => s.id)).toEqual(['music_2'])
+
+    const sets = calls.filter((c) => c.u.searchParams.get('method') === 'setrating')
+    expect(sets[0].u.searchParams.get('id')).toBe('music_1')
+    expect(sets[0].u.searchParams.get('rating')).toBe('5')
+    expect(sets[0].u.searchParams.get('version')).toBe('3')
+    expect(sets[0].opts.method).toBe('POST')
+    expect(String(sets[0].opts.body)).toContain('rating=5')
+    expect(sets[1].u.searchParams.get('rating')).toBe('0')
+    expect(sets[1].opts.method).toBe('POST')
+    expect(String(sets[1].opts.body)).toContain('rating=0')
   })
 
   it('写入失败时回滚缓存', async () => {
@@ -255,6 +265,22 @@ describe('喜欢的歌曲（五星评分）', () => {
     expect(await api.favorites()).toHaveLength(1)
     await expect(api.setFavorite('music_1', false)).rejects.toThrow()
     expect(await api.favorites()).toHaveLength(1)
+  })
+
+  it('写入失败回滚时保留原有 1–4 星评分', async () => {
+    clearCache()
+    const songs = [{ ...songRaw, additional: { ...songRaw.additional, song_rating: { rating: 3 } } }]
+    globalThis.fetch = async (url) => {
+      const u = new URL(url)
+      if (u.searchParams.get('method') === 'list') {
+        return { status: 200, json: async () => ({ success: true, data: { offset: 0, total: 1, songs } }) }
+      }
+      return { status: 200, json: async () => ({ success: false, error: { code: 500 } }) }
+    }
+
+    await expect(api.setFavorite('music_1', true)).rejects.toThrow()
+    const cached = (await api.songs()).find((s) => s.id === 'music_1')
+    expect(cached).toMatchObject({ rating: 3, favorite: false })
   })
 })
 
