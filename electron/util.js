@@ -19,12 +19,11 @@ function streamWithIdle(body, { idleMs, abort, isPaused }) {
   const reader = body.getReader()
   let ctrlRef = null
   let timer = null
-  const idle = () => {
+  // 重新计时前先清掉上一次的计时器：暂停恢复后的 pull 不能留下旧的暂停重试计时器
+  function arm() { clearTimeout(timer); timer = setTimeout(idle, idleMs) }
+  function idle() {
     // 用户暂停导致的空闲是合法的：不掐断流，重新计时，等恢复播放。
-    if (typeof isPaused === 'function' && isPaused()) {
-      timer = setTimeout(idle, idleMs)
-      return
-    }
+    if (typeof isPaused === 'function' && isPaused()) { arm(); return }
     const err = new Error('音频流空闲超时')
     try { abort?.(err) } catch {}
     try { ctrlRef?.error(err) } catch {} // 同时让下游停止等待，避免消费端悬挂
@@ -34,7 +33,7 @@ function streamWithIdle(body, { idleMs, abort, isPaused }) {
     async pull(ctrl) {
       ctrlRef = ctrl
       // 只在“消费者正在索取数据”时计时：拿到数据或消费者停止索取都不会触发
-      timer = setTimeout(idle, idleMs)
+      arm()
       try {
         const { done, value } = await reader.read()
         clearTimeout(timer)

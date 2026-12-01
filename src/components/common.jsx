@@ -404,12 +404,34 @@ export function useFavoriteSync(setList) {
   const setRef = useRef(setList)
   setRef.current = setList
   useEffect(() => {
-    const h = (e) => setRef.current((list) => {
-      if (!list || !list.some((s) => s.id === e.detail.id)) return list
-      return list.map((s) => (s.id === e.detail.id ? { ...s, favorite: e.detail.favorite, rating: e.detail.rating ?? s.rating } : s))
-    })
+    const apply = (detail) => {
+      if (detail.changes) {
+        const by = new Map(detail.changes.map((c) => [c.id, c]))
+        setRef.current((list) => {
+          if (!list) return list
+          let changed = false
+          const next = list.map((s) => {
+            const c = by.get(s.id)
+            if (!c) return s
+            changed = true
+            return { ...s, favorite: c.favorite, rating: c.rating ?? s.rating }
+          })
+          return changed ? next : list
+        })
+        return
+      }
+      setRef.current((list) => {
+        if (!list || !list.some((s) => s.id === detail.id)) return list
+        return list.map((s) => (s.id === detail.id ? { ...s, favorite: detail.favorite, rating: detail.rating ?? s.rating } : s))
+      })
+    }
+    const h = (e) => apply(e.detail)
     window.addEventListener('dsm:favorite-changed', h)
-    return () => window.removeEventListener('dsm:favorite-changed', h)
+    window.addEventListener('dsm:favorites-changed', h)
+    return () => {
+      window.removeEventListener('dsm:favorite-changed', h)
+      window.removeEventListener('dsm:favorites-changed', h)
+    }
   }, [])
 }
 

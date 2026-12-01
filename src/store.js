@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { api, streamUrl, invalidate } from './api'
 import { acquireCover, prefetchCover, setCoverScope } from './covers'
-import { shuffled, clearCoverColors } from './lib'
+import { shuffled, clearCoverColors, mapLimit } from './lib'
 import { hasNextLyric, hasTranslation, lyricFrame, loadLyrics } from './lyrics'
 import { applyMotion } from './motion'
 import { DEFAULT_WALLPAPER, applyPalette, isPalette } from './appearance'
@@ -218,16 +218,20 @@ export const useUI = create((set, get) => ({
     usePlayer.setState({ queue: patch(p.queue), original: patch(p.original) })
     usePlayer.getState()._persist()
 
-    const results = await Promise.allSettled(todo.map((s) => api.setFavorite(s.id, true)))
+    const results = await mapLimit(todo, 4, (s) => api.setFavorite(s.id, true))
     const failed = new Set(todo.filter((_, i) => results[i].status === 'rejected').map((s) => s.id))
     const done = todo.filter((s) => !failed.has(s.id))
-    done.forEach((s) => window.dispatchEvent(new CustomEvent('dsm:favorite-changed', { detail: { id: s.id, favorite: true, rating: 5 } })))
 
     if (failed.size) {
       const undo = (list) => list.map((s) => (failed.has(s.id) ? { ...s, favorite: false, rating: before.get(s.id) || 0 } : s))
       usePlayer.setState({ queue: undo(usePlayer.getState().queue), original: undo(usePlayer.getState().original) })
       usePlayer.getState()._persist()
-      failed.forEach((id) => window.dispatchEvent(new CustomEvent('dsm:favorite-changed', { detail: { id, favorite: false, rating: before.get(id) || 0 } })))
+    }
+    const changes = todo.map((s) => (failed.has(s.id)
+      ? { id: s.id, favorite: false, rating: before.get(s.id) || 0 }
+      : { id: s.id, favorite: true, rating: 5 }))
+    window.dispatchEvent(new CustomEvent('dsm:favorites-changed', { detail: { changes } }))
+    if (failed.size) {
       get().showToast(`${done.length} 首已添加，${failed.size} 首失败`)
     } else {
       get().showToast(`已将 ${done.length} 首歌曲添加到“喜欢的歌曲”`)

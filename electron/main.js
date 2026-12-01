@@ -520,7 +520,7 @@ function registerProxy() {
     const targetPath = apiPath ? `/webapi/${apiPath}` : u.pathname
     const target = withSession(state.base + targetPath + u.search, state.sid)
 
-    // 代理只服务于 Audio Station 接口：读请求走 GET，歌单写操作允许 POST。
+    // 代理只服务于 Audio Station 接口：读请求走 GET，只有歌单写操作和 Song/setrating 允许 POST。
     // 不能让渲染层借它访问 DSM 其它 API 或发任意写请求。
     const isPlaylistWrite = api === 'SYNO.AudioStation.Playlist' && ['create', 'rename', 'delete', 'updatesongs'].includes(method)
     const isSongWrite = api === 'SYNO.AudioStation.Song' && method === 'setrating'

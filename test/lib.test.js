@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fmtTime, fmtTotal, parseLrc, pickRandom, reorderSongs, shuffled } from '../src/lib.js'
+import { fmtTime, fmtTotal, parseLrc, pickRandom, mapLimit, reorderSongs, shuffled } from '../src/lib.js'
 
 describe('fmtTime', () => {
   it.each([[0, '0:00'], [5.9, '0:05'], [65, '1:05'], [3600, '60:00'], [-3, '0:00'], [NaN, '0:00'], [Infinity, '0:00']])('%s → %s', (s, out) => expect(fmtTime(s)).toBe(out))
@@ -43,6 +43,35 @@ describe('shuffled / pickRandom', () => {
     const r = pickRandom([1, 2, 3, 4, 5], 3)
     expect(r).toHaveLength(3)
     expect(new Set(r).size).toBe(3)
+  })
+})
+
+describe('mapLimit', () => {
+  it('限制并发且结果保持输入顺序', async () => {
+    let active = 0
+    let peak = 0
+    const out = await mapLimit([1, 2, 3, 4, 5, 6, 7], 3, async (n) => {
+      active++
+      peak = Math.max(peak, active)
+      await new Promise((r) => setTimeout(r, 5))
+      active--
+      return n * 2
+    })
+    expect(peak).toBeLessThanOrEqual(3)
+    expect(out.map((r) => r.value)).toEqual([2, 4, 6, 8, 10, 12, 14])
+    expect(out.every((r) => r.status === 'fulfilled')).toBe(true)
+  })
+  it('个别任务失败不影响其他任务', async () => {
+    const out = await mapLimit([1, 2, 3, 4], 2, async (n) => {
+      await new Promise((r) => setTimeout(r, 5))
+      if (n === 2) throw new Error('boom')
+      return n
+    })
+    expect(out[0]).toEqual({ status: 'fulfilled', value: 1 })
+    expect(out[1].status).toBe('rejected')
+    expect(out[1].reason.message).toBe('boom')
+    expect(out[2]).toEqual({ status: 'fulfilled', value: 3 })
+    expect(out[3]).toEqual({ status: 'fulfilled', value: 4 })
   })
 })
 

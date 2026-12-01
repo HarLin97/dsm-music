@@ -121,6 +121,21 @@ export function shuffled(arr) {
 
 export const pickRandom = (arr, count) => shuffled(arr).slice(0, count)
 
+/** 以固定并发跑一组异步任务，结果按输入顺序返回 fulfilled/rejected 记录。 */
+export async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length)
+  let next = 0
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++
+      try { out[i] = { status: 'fulfilled', value: await fn(items[i], i) } }
+      catch (reason) { out[i] = { status: 'rejected', reason } }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return out
+}
+
 // 播放列表拖拽排序：把 movingIds 中的歌曲整体移动到 targetId 之前/之后。
 // 目标本身在被移动的集合里时返回原数组，避免“拖到已选中的行”把歌曲甩到末尾。
 export function reorderSongs(songs, movingIds, targetId, after = false) {

@@ -158,13 +158,18 @@ export function Favorites() {
   useEffect(() => { load() }, [load])
   const reloadTimer = useRef(0)
   useEffect(() => {
-    // 批量喜欢会逐首派发事件；合并到同一个 tick 只重新读取一次列表
+    // 批量喜欢只派发一个 dsm:favorites-changed；合并到同一个 tick 只重新读取一次列表
     const h = () => {
       clearTimeout(reloadTimer.current)
       reloadTimer.current = setTimeout(() => { reloadTimer.current = 0; load() }, 0)
     }
     window.addEventListener('dsm:favorite-changed', h)
-    return () => { clearTimeout(reloadTimer.current); window.removeEventListener('dsm:favorite-changed', h) }
+    window.addEventListener('dsm:favorites-changed', h)
+    return () => {
+      clearTimeout(reloadTimer.current)
+      window.removeEventListener('dsm:favorite-changed', h)
+      window.removeEventListener('dsm:favorites-changed', h)
+    }
   }, [load])
 
   const { items, error } = state

@@ -64,7 +64,7 @@ Auth is a Synology account + password plus an optional two-step verification cod
 - `src/lyrics/` + `electron/lyricsWindow.js` — independent transparent floating-lyrics window and its style settings.
 - `src/components/common.jsx` — shared `Cover`, loaders/empty/error states, `PageHeader`, `Seg`, context-menu/dialog/toast primitives.
 
-Cross-component data changes are broadcast as DOM events rather than being centralized: `dsm:refresh`, `dsm:playlist-changed`, `dsm:auth-lost`.
+Cross-component data changes are broadcast as DOM events rather than being centralized: `dsm:refresh`, `dsm:playlist-changed`, `dsm:favorite-changed`, `dsm:favorites-changed`, `dsm:recent-changed`, `dsm:auth-lost`.
 
 ### Covers
 

@@ -1,4 +1,4 @@
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Link } from 'react-router-dom'
 import { usePlayer, useUI } from '../store'
@@ -38,7 +38,15 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
   const extraRef = useRef(extraMenu)
   extraRef.current = extraMenu
 
-  const view = useMemo(() => (sort ? sortSongs(songs, sort) : songs), [songs, sort])
+  const [favOverrides, setFavOverrides] = useState(() => new Map())
+  const baseView = useMemo(() => (sort ? sortSongs(songs, sort) : songs), [songs, sort])
+  const view = useMemo(() => {
+    if (!favOverrides.size) return baseView
+    return baseView.map((s) => {
+      const o = favOverrides.get(s.id)
+      return o ? { ...s, favorite: o.favorite, rating: o.rating ?? s.rating } : s
+    })
+  }, [baseView, favOverrides])
   const viewRef = useRef(view)
   viewRef.current = view
   const selRef = useRef(sel)
@@ -46,6 +54,28 @@ export default function SongList({ songs, variant = 'default', extraMenu, sortab
   // 拖拽排序回调保持引用稳定，避免拖动时所有行跟着重新渲染
   const listRef = useRef(songs)
   listRef.current = songs
+  // 页面列表不一定订阅 dsm:favorite-changed（例如搜索结果）；这里统一覆盖红心状态。
+  // 批量喜欢只发一个 dsm:favorites-changed，避免每首歌各触发一次全表 map。
+  useEffect(() => {
+    const apply = (detail) => {
+      const changes = detail.changes || [{ id: detail.id, favorite: detail.favorite, rating: detail.rating }]
+      setFavOverrides((m) => {
+        let changed = false
+        const next = new Map(m)
+        for (const c of changes) {
+          if (listRef.current.some((s) => s.id === c.id)) { next.set(c.id, { favorite: c.favorite, rating: c.rating }); changed = true }
+        }
+        return changed ? next : m
+      })
+    }
+    const h = (e) => apply(e.detail)
+    window.addEventListener('dsm:favorite-changed', h)
+    window.addEventListener('dsm:favorites-changed', h)
+    return () => {
+      window.removeEventListener('dsm:favorite-changed', h)
+      window.removeEventListener('dsm:favorites-changed', h)
+    }
+  }, [])
   const reorderRef = useRef({ onReorder, canReorder })
   reorderRef.current = { onReorder, canReorder }
 

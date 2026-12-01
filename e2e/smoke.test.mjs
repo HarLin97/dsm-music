@@ -290,6 +290,32 @@ test('喜欢的歌曲：红心添加与移除', async () => {
   await win.getByText('还没有喜欢的歌曲').waitFor()
 })
 
+test('批量喜欢：多选两首并出现在喜欢页', async () => {
+  const nav = win.getByRole('navigation', { name: '主导航' })
+  await nav.getByRole('link', { name: '歌曲', exact: true }).click()
+  await win.getByRole('heading', { name: '歌曲' }).waitFor()
+  await win.locator('.songlist .song-row:not(.song-head)').nth(1).waitFor()
+  await win.locator('.songlist .song-row:not(.song-head)').nth(1).click()
+  await win.locator('.songlist .song-row:not(.song-head)').nth(2).click({ modifiers: ['Control'] })
+  await win.locator('.songlist .song-row:not(.song-head)').nth(2).click({ button: 'right' })
+  await win.getByRole('menuitem', { name: '喜欢', exact: true }).click()
+  await win.getByText('已将 2 首歌曲添加到“喜欢的歌曲”').waitFor()
+
+  await nav.getByRole('link', { name: '喜欢的歌曲', exact: true }).click()
+  await win.getByRole('heading', { name: '喜欢的歌曲' }).waitFor()
+  await win.getByText('2 首歌曲', { exact: true }).waitFor()
+  await win.locator('.songlist .song-row:not(.song-head)').nth(1).waitFor()
+
+  for (let i = 0; i < 2; i++) {
+    const row = win.locator('.songlist .song-row:not(.song-head)').first()
+    await row.waitFor()
+    await row.hover()
+    await row.getByRole('button', { name: '取消喜欢', exact: true }).click()
+    await win.getByText('已从“喜欢的歌曲”移除').waitFor()
+  }
+  await win.getByText('还没有喜欢的歌曲').waitFor()
+})
+
 test('歌词面板显示同步歌词', async () => {
   await win.keyboard.press('Control+L')
   await win.locator('.sidepanel .lyrics.synced .lyric-line').first().waitFor()
@@ -442,6 +468,16 @@ test('搜索', async () => {
   await win.keyboard.type('周杰伦')
   await win.getByRole('heading', { name: /周杰伦/ }).waitFor()
   await win.locator('.artist-card, .card').first().waitFor()
+
+  // 搜索页不订阅 dsm:favorite-changed，且 api.search 返回共享的歌单缓存对象；
+  // SongList 内部的红心覆盖必须让这一行重绘。
+  const searchRow = win.locator('.songlist .song-row:not(.song-head)').first()
+  await searchRow.waitFor()
+  await searchRow.hover()
+  await searchRow.getByRole('button', { name: '喜欢', exact: true }).click()
+  await searchRow.getByRole('button', { name: '取消喜欢', exact: true }).waitFor()
+  await searchRow.getByRole('button', { name: '取消喜欢', exact: true }).click()
+  await searchRow.getByRole('button', { name: '喜欢', exact: true }).waitFor()
 })
 
 test('切换页面后立刻搜索，输入不丢字；离开搜索页后清空搜索框', async () => {

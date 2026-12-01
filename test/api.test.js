@@ -284,4 +284,3 @@ describe('喜欢的歌曲（五星评分）', () => {
     expect(cached).toMatchObject({ rating: 3, favorite: false })
   })
 })
-
