@@ -57,6 +57,7 @@ function buildData(showcase) {
           codec: t % 3 === 0 ? 'flac' : 'mp3',
           bitrate: t % 3 === 0 ? 920 : 320,
           frequency: t % 3 === 0 ? 96000 : 44100,
+          rating: 0,
         })
       }
       album.song_count = tc
@@ -149,7 +150,7 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = fa
     additional: {
       song_tag: { album: t.album, album_id: t.album_id, artist: t.artist, artist_id: t.artist_id, album_artist: t.album_artist || t.artist, composer: t.composer || '', genre: t.genre, year: t.year, track: t.track, disc: t.disc, duration: t.duration },
       song_audio: { codec: t.codec, bitrate: t.bitrate, frequency: t.frequency },
-      song_rating: { rating: 0 },
+      song_rating: { rating: t.rating || 0 },
     },
   })
   const albumJson = (a) => ({ id: a.id, name: a.name, artist: a.artist, artist_id: a.artist_id, year: a.year, song_count: a.song_count, cover: a.cover })
@@ -319,6 +320,12 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = fa
     if (api === 'SYNO.AudioStation.LyricsSearch') return json(res, ok({ lyrics: [] }))
 
     if (api === 'SYNO.AudioStation.Song') {
+      if (method === 'setrating') {
+        const t = data.tracks.find((x) => x.id === q.get('id'))
+        if (!t) return json(res, fail(404))
+        t.rating = Math.max(0, Math.min(5, +q.get('rating') || 0))
+        return json(res, ok({}))
+      }
       if (method === 'getinfo') {
         const t = data.tracks.find((x) => x.id === q.get('id'))
         return json(res, t ? ok({ song: songJson(t) }) : fail(404))

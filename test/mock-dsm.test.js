@@ -68,6 +68,20 @@ describe('DSM 模拟服务器', () => {
     expect(r.data.lyrics).toContain('[00:01.00]')
   })
 
+  it('setrating 写回评分并在 Song.list 中返回', async () => {
+    const login = await get(AUTH + '&otp_code=123456')
+    const sid = login.data.sid
+    const before = await get(songListPath(sid, '&offset=0&limit=1&library=shared&additional=song_tag,song_audio,song_rating'))
+    const id = before.data.songs[0].id
+    expect(before.data.songs[0].additional.song_rating.rating).toBe(0)
+
+    const r = await get(`/webapi/entry.cgi?api=SYNO.AudioStation.Song&version=3&method=setrating&id=${id}&rating=5&_sid=${sid}`)
+    expect(r.success).toBe(true)
+
+    const after = await get(songListPath(sid, '&offset=0&limit=1000&library=shared&additional=song_rating'))
+    expect(after.data.songs.find((s) => s.id === id).additional.song_rating.rating).toBe(5)
+  })
+
   it('无 sid 返回 119', async () => {
     expect(await get('/webapi/entry.cgi?api=SYNO.AudioStation.Song&version=3&method=list&offset=0&limit=1')).toEqual({ success: false, error: { code: 119 } })
   })
