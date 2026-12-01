@@ -1,6 +1,6 @@
 // 封面加载（渲染进程）
 //
-// - 排队加载，屏幕内的封面优先于预加载（屏幕外 400px 内）的封面；已滚出范围、无人等待的请求直接放弃
+// - 队列分三级：正在播放的封面（prio）> 屏幕内 > 预加载（屏幕外 400px 内）；已滚出范围、无人等待的请求直接放弃
 // - 只有 400/404/410 才算“封面不存在”（本次运行内不再请求）；401/403 静默重登一次；
 //   其它错误（429、超时、返回非图片）按可重试处理，5s / 10s / 15s 自动重试，组件重新挂载时立即重试
 import { useEffect, useReducer, useRef, useState } from 'react'
@@ -21,7 +21,7 @@ let active = 0
 let seq = 0
 let scope = ''
 
-/** entry: { id, size, refs, vis, seq, status: idle|queued|loading|done|fail|missing, url, subs } */
+/** entry: { id, size, refs, vis, prio, seq, status: idle|queued|loading|done|fail|missing, url, subs } */
 function entryOf(id, size) {
   const k = `${scope}|${id}@${size || ''}`
   let e = entries.get(k)
