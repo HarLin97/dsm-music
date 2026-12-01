@@ -6,7 +6,7 @@ import { loadRecent, removeRecentSongs, resolveRecent } from '../history'
 import { useAsync } from '../lib'
 import { AlbumCard, ArtistCard, PlaylistCard } from '../components/Cards'
 import SongList from '../components/SongList'
-import { Empty, ErrorBox, Loading, PageHeader, PlayButtons, Seg } from '../components/common'
+import { Empty, ErrorBox, Loading, PageHeader, PlayButtons, Seg, usePageTitle } from '../components/common'
 import * as Icon from '../icons'
 
 // 渐进加载全部分页
@@ -141,6 +141,41 @@ export function RecentlyPlayed() {
           extraMenu={(picked) => [{ label: '从最近播放中移除', icon: Icon.Trash, danger: true, onClick: () => remove(picked) }]}
         />
       )}
+    </div>
+  )
+}
+
+export function Favorites() {
+  usePageTitle('喜欢的歌曲')
+  const [state, setState] = useState({ items: null, error: null })
+  const load = useCallback(() => {
+    api.favorites()
+      .then((items) => setState({ items, error: null }))
+      .catch((error) => setState({ items: null, error }))
+  }, [])
+  useEffect(() => { load() }, [load])
+  useEffect(() => {
+    const h = () => load()
+    window.addEventListener('dsm:favorite-changed', h)
+    return () => window.removeEventListener('dsm:favorite-changed', h)
+  }, [load])
+
+  const { items, error } = state
+  return (
+    <div className="page">
+      <div className="detail-head">
+        <div className="detail-art fav-art"><Icon.HeartFill size={88} /></div>
+        <div className="detail-info">
+          <div className="detail-kind">播放列表</div>
+          <h1 className="detail-title">喜欢的歌曲</h1>
+          <div className="detail-meta">{items ? `${items.length} 首歌曲` : ' '}</div>
+          <PlayButtons songs={items} />
+        </div>
+      </div>
+      {!items && !error && <Loading />}
+      {error && <ErrorBox error={error} onRetry={load} />}
+      {items && !items.length && <Empty title="还没有喜欢的歌曲" sub="点按歌曲旁的 ♡ 即可添加到这里，也可以把歌曲拖到侧栏的“喜欢的歌曲”。" icon={Icon.Heart} />}
+      {items && items.length > 0 && <SongList songs={items} sortable />}
     </div>
   )
 }

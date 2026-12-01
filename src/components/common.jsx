@@ -395,6 +395,15 @@ export function Toast() {
   return <div className={`toast ${toast ? 'show' : ''}`} role="status" aria-live="polite">{toast?.text}</div>
 }
 
+// 喜欢状态变化时，把页面自己持有的歌曲列表同步成最新对象（SongList 依赖对象引用重渲染）
+export function useFavoriteSync(setList) {
+  useEffect(() => {
+    const h = (e) => setList((list) => list && list.map((s) => (s.id === e.detail.id ? { ...s, favorite: e.detail.favorite, rating: e.detail.rating ?? s.rating } : s)))
+    window.addEventListener('dsm:favorite-changed', h)
+    return () => window.removeEventListener('dsm:favorite-changed', h)
+  }, [setList])
+}
+
 // ---------- 歌曲菜单 ----------
 export function useSongMenu() {
   const navigate = useNavigate()

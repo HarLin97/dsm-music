@@ -162,6 +162,7 @@ export default function Sidebar({ rail }) {
             </button>
           </div>
         )}
+        <Item to="/favorites" icon={Icon.HeartFill} accent rail={rail} onDropSongs={(songs) => ui().favoriteSongs(songs)}>喜欢的歌曲</Item>
         {rail ? (
           <Item to="/playlists" icon={Icon.ListIcon} rail>全部播放列表</Item>
         ) : (
@@ -189,7 +190,7 @@ export default function Sidebar({ rail }) {
   )
 }
 
-function Item({ to, icon: Ic, children, end, rail, onContextMenu, onDropSongs }) {
+function Item({ to, icon: Ic, children, end, rail, accent, onContextMenu, onDropSongs }) {
   const [over, setOver] = useState(false)
   const accepts = (e) => !!onDropSongs && [...(e.dataTransfer?.types || [])].includes(SONG_DRAG_TYPE)
   return (
@@ -206,7 +207,7 @@ function Item({ to, icon: Ic, children, end, rail, onContextMenu, onDropSongs })
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(false) }}
       onDrop={(e) => { if (accepts(e)) { e.preventDefault(); setOver(false); onDropSongs(songDrag.songs) } }}
     >
-      <Ic size={18} className="sb-icon" />
+      <Ic size={18} className={`sb-icon ${accent ? 'accent' : ''}`} />
       {!rail && <span className="sb-label">{children}</span>}
     </NavLink>
   )
