@@ -3,7 +3,10 @@
 export const RECENT_LIMIT = 200
 export const recentKey = (server) => 'dsm:recent:' + (server || 'default')
 
-const defaultStorage = () => (typeof localStorage === 'undefined' ? null : localStorage)
+// localStorage 的 getter 本身也可能抛错（隐私模式/禁用存储），统一吞掉
+const defaultStorage = () => {
+  try { return typeof localStorage === 'undefined' ? null : localStorage } catch { return null }
+}
 
 const snapshot = (song) => ({
   id: song.id,
@@ -19,7 +22,8 @@ const snapshot = (song) => ({
 // 纯函数：把歌曲放到最前；同一首只留最新一条，并截断到上限
 export function addRecent(entries, song, at = Date.now(), limit = RECENT_LIMIT) {
   if (!song?.id) return entries
-  return [{ at, song: snapshot(song) }, ...entries.filter((e) => e?.song?.id !== song.id)].slice(0, limit)
+  const time = Number(at)
+  return [{ at: Number.isFinite(time) ? time : Date.now(), song: snapshot(song) }, ...entries.filter((e) => e?.song?.id !== song.id)].slice(0, limit)
 }
 
 export function dropRecent(entries, ids) {

@@ -29,6 +29,13 @@ describe('addRecent', () => {
   it('没有 id 的歌曲不记录', () => {
     expect(addRecent([], { title: 'x' })).toEqual([])
   })
+  it('默认上限为 200', () => {
+    let list = []
+    for (let i = 0; i <= 200; i++) list = addRecent(list, song('s' + i), i)
+    expect(list).toHaveLength(200)
+    expect(list[0].song.id).toBe('s200')
+    expect(list[list.length - 1].song.id).toBe('s1')
+  })
 })
 
 describe('dropRecent / resolveRecent', () => {
@@ -42,6 +49,14 @@ describe('dropRecent / resolveRecent', () => {
     // addRecent 把最新的放在最前，因此 out[0] 是后播放的 m2（快照），out[1] 是资料库里的 m1
     expect(out[0]).toMatchObject({ id: 'm2', title: 'm2' })
     expect(out[1]).toMatchObject({ id: 'm1', title: '新标题', favorite: true })
+  })
+  it('dropRecent 也接受 Set', () => {
+    const list = addRecent(addRecent([], song('m1'), 1), song('m2'), 2)
+    expect(dropRecent(list, new Set(['m1', 'm2'])).map((e) => e.song.id)).toEqual([])
+  })
+  it('resolveRecent 丢弃没有歌曲 id 的条目', () => {
+    const list = [...addRecent([], song('m1'), 1), { at: 2 }, { at: 3, song: { title: 'x' } }]
+    expect(resolveRecent(list, []).map((s) => s.id)).toEqual(['m1'])
   })
 })
 
@@ -62,5 +77,18 @@ describe('本地存储', () => {
     const storage = fakeStorage()
     storage.setItem('dsm:recent:nas-a', '{oops')
     expect(loadRecent('nas-a', storage)).toEqual([])
+  })
+  it('存储抛错时不崩溃', () => {
+    const storage = {
+      getItem() { throw new Error('blocked') },
+      setItem() { throw new Error('blocked') },
+    }
+    expect(loadRecent('nas-a', storage)).toEqual([])
+    expect(() => recordPlay('nas-a', song('m1'), 1, storage)).not.toThrow()
+  })
+  it('空服务器名使用默认 key', () => {
+    const storage = fakeStorage()
+    recordPlay('', song('m1'), 1, storage)
+    expect(storage.getItem('dsm:recent:default')).toContain('m1')
   })
 })
