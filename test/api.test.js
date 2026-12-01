@@ -278,6 +278,7 @@ describe('喜欢的歌曲（五星评分）', () => {
       return { status: 200, json: async () => ({ success: false, error: { code: 500 } }) }
     }
 
+    await api.songs() // 先填充缓存（rating: 3），后续失败回滚才真正发生在缓存上
     await expect(api.setFavorite('music_1', true)).rejects.toThrow()
     const cached = (await api.songs()).find((s) => s.id === 'music_1')
     expect(cached).toMatchObject({ rating: 3, favorite: false })
