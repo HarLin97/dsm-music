@@ -56,10 +56,16 @@ try {
   await sleep(1500)
   await shot('album.jpg')
 
-  // 全屏播放页：等播放状态稳定再拍
+  // 全屏播放页：等播放状态稳定再拍；跳到约一半，展示当前歌词行的卡拉 OK 进度
   await sleep(5000)
   await win.locator('.pb-cover').click()
   await sleep(1800)
+  const fpSlider = win.locator('.fp-slider')
+  const fpBox = await fpSlider.boundingBox()
+  if (fpBox) {
+    await win.mouse.click(fpBox.x + fpBox.width * 0.5, fpBox.y + fpBox.height / 2)
+    await sleep(1200)
+  }
   await shot('player.jpg')
   await win.keyboard.press('Escape')
   await sleep(1000)
@@ -89,6 +95,25 @@ try {
   await shot('appearance.jpg')
   await panel.getByRole('button', { name: '完成' }).click()
 
+  // MCP 服务（仅 Windows）：运行中的设置面板与生成的客户端配置
+  if (process.platform === 'win32') {
+    await win.evaluate(() => window.dsm.mcpSetEnabled(true))
+    await win.getByRole('button', { name: '账户菜单' }).click()
+    await win.getByText('MCP 服务…').click()
+    const mcp = win.getByRole('dialog', { name: 'MCP 服务' })
+    await mcp.waitFor()
+    await win.getByText(/运行中/).waitFor()
+    // 截图里隐藏本机用户名
+    await win.evaluate(() => {
+      const el = document.querySelector('.mcp-code')
+      if (el) el.textContent = el.textContent.replaceAll('HarLi', 'you')
+    })
+    await shot('mcp.jpg')
+    await win.evaluate(() => window.dsm.mcpSetEnabled(false))
+    await mcp.getByRole('button', { name: '完成' }).click()
+    await sleep(600)
+  }
+
   // 悬浮球：展开状态，透明背景
   await win.evaluate(() => window.dsm.setPrefs({ ballMode: 'always' }))
   let ball
@@ -99,6 +124,21 @@ try {
   await sleep(2500)
   await ball.screenshot({ path: join(OUT, 'ball.png'), omitBackground: true })
   console.log('截图 ball.png')
+
+  // 悬浮歌词：独立的透明窗口
+  await win.evaluate(() => window.dsm.lyricsSetOn(true))
+  let lyrics
+  for (let i = 0; i < 100 && !(lyrics = app.windows().find((w) => w.url().includes('lyrics.html'))); i++) await sleep(100)
+  if (lyrics) {
+    lyrics.setDefaultTimeout(15000)
+    await lyrics.locator('.lc').waitFor()
+    await lyrics.locator('.lmain').waitFor()
+    await lyrics.emulateMedia({ colorScheme: 'dark' })
+    await sleep(1800)
+    await lyrics.screenshot({ path: join(OUT, 'lyrics.png'), omitBackground: true })
+    console.log('截图 lyrics.png')
+  }
+  await win.evaluate(() => window.dsm.lyricsSetOn(false))
 } finally {
   await app.close()
   mock.kill()

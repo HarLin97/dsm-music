@@ -13,6 +13,26 @@
 
 感谢原作者 [Raduap](https://github.com/Raduap) 以及 FN-Music-Apple 的所有贡献者。原项目与本项目均以 MIT 许可发布，详见 [LICENSE](LICENSE)。
 
+## 界面
+
+<p align="center">
+  <img src="docs/screenshots/player.jpg" alt="全屏播放页：同步歌词与当前行的卡拉 OK 进度" width="100%">
+</p>
+
+| 资料库 | 专辑与播放 |
+| :---: | :---: |
+| ![资料库主页](docs/screenshots/home.jpg) | ![专辑详情](docs/screenshots/album.jpg) |
+
+| 主题与壁纸 | MCP 服务 |
+| :---: | :---: |
+| ![墨绿主题与林间壁纸](docs/screenshots/theme-green.jpg) | ![MCP 服务设置](docs/screenshots/mcp.jpg) |
+
+<p align="center">
+  <img src="docs/screenshots/ball.png" alt="桌面悬浮球" width="300">
+  &nbsp;&nbsp;
+  <img src="docs/screenshots/lyrics.png" alt="悬浮歌词窗口" width="440">
+</p>
+
 ## 功能
 
 - **布局**：整列通高的侧边栏，右侧为导航条、内容区和底部播放栏。窗口宽度 < 980 时侧栏自动收成图标栏（Ctrl+B），< 1240 时队列面板改为浮层。
