@@ -13,99 +13,6 @@
 .poster-wall :focus-visible { outline-color: #fff; }
 .poster-wall:focus, .poster-wall:focus-visible { outline: none; }
 
-.wall-card-layer {
-  position: absolute; inset: 0; z-index: 2;
-  display: grid; place-items: center; padding: 20px;
-  pointer-events: none;
-}
-
-.wall-card {
-  position: relative; pointer-events: auto; overflow: hidden;
-  width: clamp(300px, 46vw, 620px); max-width: calc(100vw - 40px);
-  min-height: 300px; border-radius: 24px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(18, 18, 20, 0.46);
-  backdrop-filter: blur(28px) saturate(1.3);
-  box-shadow:
-    0 30px 90px rgba(0, 0, 0, 0.55),
-    0 0 120px rgba(var(--wc-r, 90), var(--wc-g, 90), var(--wc-b, 100), 0.22),
-    inset 0 1px 0 rgba(255, 255, 255, 0.12);
-}
-.wall-card::after {
-  content: ''; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(180deg, rgba(8, 8, 10, 0.25), rgba(8, 8, 10, 0.72));
-}
-.wall-card-bg {
-  position: absolute; inset: -18%; opacity: 0.55;
-  filter: blur(44px) saturate(1.35); transform: scale(1.25);
-}
-.wall-card-bg .cover { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
-.wall-card-inner {
-  position: relative; z-index: 1; display: flex; flex-direction: column; gap: 16px;
-  min-height: 330px; padding: clamp(20px, 3vw, 34px);
-}
-.wall-card-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; }
-.wall-card-meta { font-size: 12.5px; color: rgba(255, 255, 255, 0.58); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wall-detail {
-  flex: none; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 10px;
-  border-radius: 14px; background: rgba(255, 255, 255, 0.1); color: rgba(255, 255, 255, 0.78);
-  font-size: 12px; font-weight: 500; transition: background 0.15s, color 0.15s;
-}
-.wall-detail:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }
-
-.wall-lyrics { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 10px; min-height: 180px; }
-.wall-lyric { line-height: 1.35; font-weight: 700; color: rgba(255, 255, 255, 0.38); word-break: break-word; }
-.wall-lyric.prev, .wall-lyric.next {
-  font-size: clamp(14px, 1.5vw, 19px); font-weight: 500;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; filter: blur(0.3px);
-}
-.wall-lyric.cur { font-size: clamp(23px, 2.7vw, 35px); color: #fff; letter-spacing: -0.01em; }
-.wall-lyric.cur .lt-main {
-  background-image: linear-gradient(90deg, #fff calc(var(--lp) * 100% - 7px), rgba(255, 255, 255, 0.38) calc(var(--lp) * 100% + 7px));
-  -webkit-background-clip: text; background-clip: text;
-  -webkit-text-fill-color: transparent; color: transparent;
-  transition: --lp 0.22s linear;
-}
-.wall-lyric-trans { margin-top: 4px; font-size: clamp(12px, 1.2vw, 15px); font-weight: 500; color: rgba(255, 255, 255, 0.55); }
-.wall-lyrics-plain { display: flex; flex-direction: column; gap: 8px; }
-.wall-lyric.plain { font-size: clamp(16px, 1.8vw, 22px); font-weight: 500; color: rgba(255, 255, 255, 0.45); }
-.wall-lyric.plain.lead { color: #fff; font-size: clamp(19px, 2.1vw, 26px); font-weight: 700; }
-.wall-lyric-empty { display: flex; flex-direction: column; align-items: center; gap: 10px; color: rgba(255, 255, 255, 0.4); font-size: 13px; }
-
-.wall-card-bottom { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
-.wall-card-meta-text { min-width: 0; }
-.wall-card-title { font-size: clamp(17px, 1.8vw, 22px); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wall-card-artist { margin-top: 2px; font-size: 13px; color: rgba(255, 255, 255, 0.6); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wall-card-actions { flex: none; display: flex; align-items: center; gap: 10px; }
-.wall-icon {
-  width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center;
-  color: rgba(255, 255, 255, 0.72); background: rgba(255, 255, 255, 0.09);
-  transition: background 0.15s, color 0.15s, transform 0.1s;
-}
-.wall-icon:hover { background: rgba(255, 255, 255, 0.16); color: #fff; }
-.wall-icon.on { color: #ff4d6a; }
-.wall-play {
-  width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
-  background: #fff; color: #111; transition: transform 0.2s var(--ease-out);
-}
-.wall-play:hover { transform: scale(1.04); }
-.wall-card .spinner i { color: rgba(255, 255, 255, 0.75); }
-.wall-play .spinner i { color: #111; }
-.wall-card.empty { min-height: 240px; }
-.wall-card.empty .wall-card-inner { min-height: 240px; }
-.wall-card-empty {
-  position: relative; z-index: 1; min-height: 240px;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 12px; padding: 32px; text-align: center; color: rgba(255, 255, 255, 0.7);
-}
-.wall-card-empty-title { font-size: 17px; font-weight: 700; color: #fff; }
-
-@media (max-width: 760px) {
-  .wall-card { width: min(92vw, 520px); }
-  .wall-card-inner { min-height: 280px; }
-  .wall-lyric.cur { font-size: clamp(20px, 4vw, 28px); }
-}
-
 /* ---------- 滚动与分带 ---------- */
 .wall-scroll {
   position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden;
@@ -198,4 +105,3 @@
 
 /* ---------- 覆盖层后方控件的焦点隔离 ---------- */
 .app.wall-mode .update-banner { visibility: hidden; }
-.wall-card.empty .wall-card-empty { min-height: 0; flex: 1; }

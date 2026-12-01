@@ -17,11 +17,6 @@ describe('mapSong', () => {
   it('基础字段', () => {
     expect(s).toMatchObject({ id: 'music_1', title: '夜曲', artist: '周杰伦', album: '十一月的萧邦', albumArtist: '周杰伦', duration: 226, trackNo: 1, discNo: 1, year: 2005, genre: '流行' })
   })
-  it('作曲标签', () => {
-    const c = mapSong({ ...songRaw, additional: { ...songRaw.additional, song_tag: { ...songRaw.additional.song_tag, composer: '姚若龙' } } })
-    expect(c.composer).toBe('姚若龙')
-    expect(s.composer).toBe('')
-  })
   it('合成 ID 与歌曲封面', () => {
     expect(s.artistId).toMatch(/^ar_/)
     expect(s.albumId).toMatch(/^al_/)

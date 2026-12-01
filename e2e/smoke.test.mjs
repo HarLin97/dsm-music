@@ -389,7 +389,7 @@ test('全屏播放页显示歌词', async () => {
   await win.waitForFunction(() => !document.querySelector('.fullplayer.open'))
 })
 
-test('海报墙：拼贴、自动滚动、播放与喜欢', async (t) => {
+test('海报墙：拼贴、自动滚动与播放', async (t) => {
   t.after(async () => {
     // 断言失败时也退出海报墙，否则侧栏保持 display:none，后续用例全部超时
     if (!(await win.locator('.poster-wall').count())) return
@@ -404,7 +404,6 @@ test('海报墙：拼贴、自动滚动、播放与喜欢', async (t) => {
   const wall = win.locator('.poster-wall')
   await wall.waitFor()
   await win.locator('.wall-tile').first().waitFor()
-  await win.locator('.wall-card-title').waitFor()
   assert.equal(await win.locator('.sidebar').isVisible(), false, '海报墙应隐藏侧栏')
 
   const scroll = win.locator('.wall-scroll')
@@ -418,16 +417,9 @@ test('海报墙：拼贴、自动滚动、播放与喜欢', async (t) => {
   const tile = win.locator('.wall-tile').first()
   const label = await tile.getAttribute('aria-label')
   const album = label.split('，')[0]
-  // 中央卡片可能盖住部分封面，用 DOM click 直接验证播放动作
+  // 顶部工具条或自动滚动位置可能影响命中，直接用 DOM click 验证播放动作
   await tile.evaluate((el) => el.click())
   await until(async () => (await bar.locator('.pb-sub').innerText()).includes(album), '点击封面后应播放该专辑')
-
-  const fav = win.locator('.wall-card button[aria-label="喜欢"]')
-  await fav.waitFor()
-  await fav.click()
-  await win.locator('.wall-card button[aria-label="取消喜欢"]').waitFor()
-  await win.locator('.wall-card button[aria-label="取消喜欢"]').click()
-  await win.locator('.wall-card button[aria-label="喜欢"]').waitFor()
 
   await win.keyboard.press('Escape')
   await wall.waitFor({ state: 'detached' })

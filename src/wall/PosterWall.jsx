@@ -9,7 +9,6 @@ import { openAlbumMenu, playAlbum } from '../components/Cards'
 import { Spinner } from '../components/common'
 import { WALL_GAP, WALL_ROWS, tileGrid, wallBandHeight, wallCell, wallColumns } from './layout'
 import WallTile from './WallTile'
-import WallCard from './WallCard'
 import * as Icon from '../icons'
 
 const SPEED = 20 // px/s
@@ -113,9 +112,6 @@ export default function PosterWall() {
     }
   }, [])
   useEffect(() => { load() }, [load])
-
-  // 卡片卸载时若仍处于悬停状态，避免自动滚动被永久暂停
-  useEffect(() => { if (status !== 'ready') chromeRef.current = false }, [status])
 
   // 挂载后让海报墙自身获得焦点，Esc 等按键无需先点击
   useEffect(() => { rootRef.current?.focus() }, [])
@@ -292,12 +288,6 @@ export default function PosterWall() {
 
   const onPlay = useCallback((album) => { playAlbum(album.id) }, [])
   const onMenu = useCallback((e, album) => { openAlbumMenu(e, album, navigate) }, [navigate])
-  const onHoverCard = useCallback((v) => { chromeRef.current = v }, [])
-  const randomPlay = useCallback(() => {
-    const all = allRef.current
-    if (!all.length) return
-    playAlbum(all[Math.floor(Math.random() * all.length)].id, true)
-  }, [])
 
   return (
     <section
@@ -330,10 +320,6 @@ export default function PosterWall() {
             <Icon.Shuffle size={18} />
           </button>
         </div>
-      </div>
-
-      <div className="wall-card-layer">
-        {status === 'ready' && <WallCard onHoverChange={onHoverCard} onRandom={randomPlay} />}
       </div>
 
       <div
