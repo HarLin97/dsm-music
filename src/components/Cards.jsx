@@ -5,7 +5,7 @@ import { usePlayer, useUI } from '../store'
 import { Cover } from './common'
 import * as Icon from '../icons'
 
-async function playAlbum(id, shuffle = false) {
+export async function playAlbum(id, shuffle = false) {
   try {
     const songs = await api.albumSongs(id)
     if (!songs.length) return useUI.getState().showToast('这张专辑没有歌曲')
@@ -13,6 +13,47 @@ async function playAlbum(id, shuffle = false) {
   } catch (e) {
     useUI.getState().showToast('播放失败：' + e.message)
   }
+}
+
+export function openAlbumMenu(e, album, navigate) {
+  e.preventDefault?.()
+  e.stopPropagation?.()
+  const { clientX: x, clientY: y } = e
+  const ui = useUI.getState()
+  const lazy = async (fn) => {
+    try {
+      fn(await api.albumSongs(album.id))
+    } catch (err) {
+      ui.showToast('操作失败：' + err.message)
+    }
+  }
+  ui.openMenu(x, y, [
+    { label: '播放', icon: Icon.Play, onClick: () => playAlbum(album.id) },
+    { label: '随机播放', icon: Icon.Shuffle, onClick: () => playAlbum(album.id, true) },
+    '-',
+    { label: '播放下一首', icon: Icon.PlayNext, onClick: () => lazy((s) => usePlayer.getState().playNext(s)) },
+    { label: '稍后播放', icon: Icon.PlayLater, onClick: () => lazy((s) => usePlayer.getState().addToQueue(s)) },
+    {
+      label: '添加到播放列表',
+      children: [
+        {
+          label: '新建播放列表…',
+          icon: Icon.Plus,
+          onClick: () => ui.openDialog({
+            title: '新建播放列表',
+            input: true,
+            defaultValue: album.name,
+            confirmText: '创建',
+            onConfirm: async (name) => ui.createPlaylist(name, await api.albumSongs(album.id)),
+          }),
+        },
+        ui.playlists.length ? '-' : null,
+        ...ui.playlists.map((pl) => ({ label: pl.name, onClick: () => lazy((s) => ui.addToPlaylist(pl, s)) })),
+      ],
+    },
+    album.artistId && '-',
+    album.artistId && { label: '前往艺人', icon: Icon.Mic, onClick: () => navigate(`/artist/${album.artistId}`) },
+  ])
 }
 
 // 卡片可用键盘操作：Tab 聚焦，Enter 打开，Shift+F10 / 菜单键打开菜单
@@ -28,42 +69,7 @@ const cardKeys = (open, menu) => (e) => {
 
 export function AlbumCard({ album, sub, index = 0 }) {
   const navigate = useNavigate()
-  const onMenu = (e) => {
-    e.preventDefault()
-    e.stopPropagation()
-    const { clientX: x, clientY: y } = e
-    const ui = useUI.getState()
-    const lazy = async (fn) => {
-      try { fn(await api.albumSongs(album.id)) } catch (err) { ui.showToast('操作失败：' + err.message) }
-    }
-    ui.openMenu(x, y, [
-      { label: '播放', icon: Icon.Play, onClick: () => playAlbum(album.id) },
-      { label: '随机播放', icon: Icon.Shuffle, onClick: () => playAlbum(album.id, true) },
-      '-',
-      { label: '播放下一首', icon: Icon.PlayNext, onClick: () => lazy((s) => usePlayer.getState().playNext(s)) },
-      { label: '稍后播放', icon: Icon.PlayLater, onClick: () => lazy((s) => usePlayer.getState().addToQueue(s)) },
-      {
-        label: '添加到播放列表',
-        children: [
-          {
-            label: '新建播放列表…',
-            icon: Icon.Plus,
-            onClick: () => ui.openDialog({
-              title: '新建播放列表',
-              input: true,
-              defaultValue: album.name,
-              confirmText: '创建',
-              onConfirm: async (name) => ui.createPlaylist(name, await api.albumSongs(album.id)),
-            }),
-          },
-          ui.playlists.length ? '-' : null,
-          ...ui.playlists.map((pl) => ({ label: pl.name, onClick: () => lazy((s) => ui.addToPlaylist(pl, s)) })),
-        ],
-      },
-      album.artistId && '-',
-      album.artistId && { label: '前往艺人', icon: Icon.Mic, onClick: () => navigate(`/artist/${album.artistId}`) },
-    ])
-  }
+  const onMenu = (e) => openAlbumMenu(e, album, navigate)
   const open = () => navigate(`/album/${album.id}`)
   return (
     <div className="card" style={{ '--i': index }} role="link" tabIndex={0} aria-label={`${album.name}，${album.artist}`} onClick={open} onKeyDown={cardKeys(open, onMenu)} onContextMenu={onMenu}>

@@ -820,3 +820,5 @@ html[data-motion='reduce'] *, html[data-motion='reduce'] *::before, html[data-mo
   .update-banner { flex-wrap: wrap; }
   .update-banner .ub-text { flex-basis: 100%; }
 }
+
+/* ============ 红心（样式见 motion.css） ============ */

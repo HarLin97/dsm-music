@@ -49,6 +49,7 @@ export function mapSong(j) {
     trackNo: num(tag.track ?? tag.track_number),
     discNo: num(tag.disc ?? tag.disc_number),
     genre: str(tag.genre || j.genre),
+    composer: str(tag.composer),
     rating,
     favorite: rating === 5,
   }

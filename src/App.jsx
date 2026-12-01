@@ -18,6 +18,7 @@ import Home from './pages/Home'
 import Search from './pages/Search'
 import { Albums, Artists, Favorites, GenreDetail, Genres, Playlists, RecentlyPlayed, Songs } from './pages/Library'
 import { AlbumDetail, ArtistDetail, PlaylistDetail } from './pages/Detail'
+import PosterWall from './wall/PosterWall'
 
 export const RAIL_BREAKPOINT = 980 // 窗口宽度低于此值时侧边栏自动收成图标栏
 
@@ -25,14 +26,15 @@ export const RAIL_BREAKPOINT = 980 // 窗口宽度低于此值时侧边栏自动
 function useThemeSync() {
   const theme = useUI((s) => s.theme)
   const full = useUI((s) => s.fullPlayer)
+  const wallOpen = useUI((s) => s.wallOpen)
   useEffect(() => {
     window.dsm.setTheme(theme)
     const mq = window.matchMedia('(prefers-color-scheme: dark)')
-    const apply = () => window.dsm.setOverlay({ symbolColor: full || mq.matches ? '#ffffff' : '#1d1d1f' })
+    const apply = () => window.dsm.setOverlay({ symbolColor: full || wallOpen || mq.matches ? '#ffffff' : '#1d1d1f' })
     apply()
     mq.addEventListener('change', apply)
     return () => mq.removeEventListener('change', apply)
-  }, [theme, full])
+  }, [theme, full, wallOpen])
 }
 
 // 窗口标题 / 任务栏悬停提示显示当前歌曲
@@ -65,7 +67,7 @@ function useShortcuts() {
       if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); return navigate(-1) }
       if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); return navigate(1) }
       if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); return ui.toggleSidebar() }
-      if (mod && e.key.toLowerCase() === 'l') { e.preventDefault(); return ui.togglePanel('lyrics') }
+      if (mod && e.key.toLowerCase() === 'l') { e.preventDefault(); if (ui.wallOpen) return; return ui.togglePanel('lyrics') }
       if (mod && e.key === 'ArrowRight') { e.preventDefault(); return p.next() }
       if (mod && e.key === 'ArrowLeft') { e.preventDefault(); return p.prev() }
       if (mod && e.key === 'ArrowUp') { e.preventDefault(); return p.setVolume(p.volume + 0.05) }
@@ -176,6 +178,7 @@ function Main() {
             <Route path="/genres" element={<Genres />} />
             <Route path="/genre/:id" element={<GenreDetail />} />
             <Route path="/playlists" element={<Playlists />} />
+            <Route path="/wall" element={<PosterWall />} />
             <Route path="/album/:id" element={<AlbumDetail key={location.pathname} />} />
             <Route path="/artist/:id" element={<ArtistDetail key={location.pathname} />} />
             <Route path="/playlist/:id" element={<PlaylistDetail />} />
@@ -193,12 +196,19 @@ function Shell() {
   const { w } = useViewport()
   const collapsed = useUI((s) => s.sidebarCollapsed)
   const rail = w < RAIL_BREAKPOINT || collapsed
+  const location = useLocation()
+  const wall = location.pathname === '/wall'
   useEffect(() => { useUI.setState({ rail }) }, [rail])
+  useEffect(() => {
+    useUI.setState({ wallOpen: wall })
+    if (wall) useUI.getState().closePanel()
+    return () => { if (wall) useUI.setState({ wallOpen: false }) }
+  }, [wall])
   useEffect(() => { restorePlayer() }, [])
   return (
     <>
     <Wallpaper />
-    <div className={`app ${rail ? 'rail' : ''}`}>
+    <div className={`app ${rail ? 'rail' : ''} ${wall ? 'wall-mode' : ''}`}>
       <Sidebar rail={rail} />
       <div className="main-col">
         <NavStrip canToggle={w >= RAIL_BREAKPOINT} />

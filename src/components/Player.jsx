@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { usePlayer, useUI, useCurrent } from '../store'
 import { fmtTime, useCoverColor, useViewport } from '../lib'
@@ -169,6 +169,15 @@ function QualityBadge({ song }) {
 
 // ---------- 底部播放栏 ----------
 export function PlayerBar() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const onWall = location.pathname === '/wall'
+  const toggleWall = () => {
+    if (!onWall) return navigate('/wall')
+    const idx = window.history.state?.idx ?? 0
+    if (idx > 0) navigate(-1)
+    else navigate('/')
+  }
   const song = useCurrent()
   const panel = useUI((s) => s.panel)
   const togglePanel = useUI((s) => s.togglePanel)
@@ -240,6 +249,15 @@ export function PlayerBar() {
       <div className="pb-right">
         <QualityBadge song={song} />
         <button
+          className={`icon-btn ${onWall ? 'on' : ''}`}
+          onClick={toggleWall}
+          title={onWall ? '退出海报墙' : '海报墙'}
+          aria-label={onWall ? '退出海报墙' : '海报墙'}
+          aria-pressed={onWall}
+        >
+          <Icon.Wall size={18} />
+        </button>
+        <button
           className={'icon-btn fl-toggle-btn ' + (floatingLyrics ? 'on' : '')}
           onClick={() => setFloatingLyrics(!floatingLyrics)}
           onContextMenu={(e) => { e.preventDefault(); openLyricsSettings() }}
@@ -250,12 +268,16 @@ export function PlayerBar() {
           <Icon.LyricBox size={18} />
         </button>
         <VolumeControl />
-        <button className={`icon-btn ${panel === 'lyrics' ? 'on' : ''}`} onClick={() => togglePanel('lyrics')} title="歌词 (Ctrl+L)" aria-label="歌词" aria-pressed={panel === 'lyrics'}>
-          <Icon.Lyrics size={18} />
-        </button>
-        <button className={`icon-btn ${panel === 'queue' ? 'on' : ''}`} onClick={() => togglePanel('queue')} title="播放队列" aria-label="播放队列" aria-pressed={panel === 'queue'}>
-          <Icon.QueueIcon size={18} />
-        </button>
+        {!onWall && (
+          <>
+            <button className={`icon-btn ${panel === 'lyrics' ? 'on' : ''}`} onClick={() => togglePanel('lyrics')} title="歌词 (Ctrl+L)" aria-label="歌词" aria-pressed={panel === 'lyrics'}>
+              <Icon.Lyrics size={18} />
+            </button>
+            <button className={`icon-btn ${panel === 'queue' ? 'on' : ''}`} onClick={() => togglePanel('queue')} title="播放队列" aria-label="播放队列" aria-pressed={panel === 'queue'}>
+              <Icon.QueueIcon size={18} />
+            </button>
+          </>
+        )}
       </div>
     </footer>
   )

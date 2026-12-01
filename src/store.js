@@ -37,6 +37,7 @@ export const useUI = create((set, get) => ({
   dialog: null, // { title, ... }
   panel: null, // null | 'lyrics' | 'queue'
   fullPlayer: false,
+  wallOpen: false,
   playlists: [],
   theme: LS.get('theme', 'system'),
   palette: isPalette(LS.get('palette', 'red')) ? LS.get('palette', 'red') : 'red',
@@ -45,6 +46,7 @@ export const useUI = create((set, get) => ({
   appearanceOpen: false,
   mcpSettingsOpen: false,
   motion: LS.get('motion', 'on'),
+  wallAuto: LS.get('wallAuto', null), // null = 跟随“动画效果”设置
   sidebarCollapsed: LS.get('sbCollapsed', false),
   translation: LS.get('translation', true), // 双语歌词是否显示译文
   lyricsSettingsOpen: false,
@@ -133,6 +135,10 @@ export const useUI = create((set, get) => ({
     LS.set('motion', mode)
     applyMotion(mode)
     set({ motion: mode })
+  },
+  setWallAuto(on) {
+    LS.set('wallAuto', !!on)
+    set({ wallAuto: !!on })
   },
   setTheme(mode) {
     LS.set('theme', mode)

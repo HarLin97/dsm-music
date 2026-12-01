@@ -389,6 +389,55 @@ test('全屏播放页显示歌词', async () => {
   await win.waitForFunction(() => !document.querySelector('.fullplayer.open'))
 })
 
+test('海报墙：拼贴、自动滚动、播放与喜欢', async (t) => {
+  t.after(async () => {
+    // 断言失败时也退出海报墙，否则侧栏保持 display:none，后续用例全部超时
+    if (!(await win.locator('.poster-wall').count())) return
+    await win.keyboard.press('Escape').catch(() => {})
+    await win.evaluate(() => { if (location.hash === '#/wall') location.hash = '#/' }).catch(() => {})
+    await win.locator('.poster-wall').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
+  })
+
+  const nav = win.getByRole('navigation', { name: '主导航' })
+  await nav.getByRole('link', { name: '海报墙', exact: true }).click()
+
+  const wall = win.locator('.poster-wall')
+  await wall.waitFor()
+  await win.locator('.wall-tile').first().waitFor()
+  await win.locator('.wall-card-title').waitFor()
+  assert.equal(await win.locator('.sidebar').isVisible(), false, '海报墙应隐藏侧栏')
+
+  const scroll = win.locator('.wall-scroll')
+  const bar = win.getByRole('contentinfo', { name: '播放器' })
+  const box = await bar.boundingBox()
+  assert.ok(box, '播放器应可见')
+  await win.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  const before = await scroll.evaluate((el) => el.scrollTop)
+  await until(async () => (await scroll.evaluate((el) => el.scrollTop)) > before, '自动滚动应让 scrollTop 增加')
+
+  const tile = win.locator('.wall-tile').first()
+  const label = await tile.getAttribute('aria-label')
+  const album = label.split('，')[0]
+  // 中央卡片可能盖住部分封面，用 DOM click 直接验证播放动作
+  await tile.evaluate((el) => el.click())
+  await until(async () => (await bar.locator('.pb-sub').innerText()).includes(album), '点击封面后应播放该专辑')
+
+  const fav = win.locator('.wall-card button[aria-label="喜欢"]')
+  await fav.waitFor()
+  await fav.click()
+  await win.locator('.wall-card button[aria-label="取消喜欢"]').waitFor()
+  await win.locator('.wall-card button[aria-label="取消喜欢"]').click()
+  await win.locator('.wall-card button[aria-label="喜欢"]').waitFor()
+
+  await win.keyboard.press('Escape')
+  await wall.waitFor({ state: 'detached' })
+
+  await bar.getByRole('button', { name: '海报墙', exact: true }).click()
+  await win.locator('.poster-wall').waitFor()
+  await bar.getByRole('button', { name: '退出海报墙' }).click()
+  await win.locator('.poster-wall').waitFor({ state: 'detached' })
+})
+
 test('播放列表：新建、加歌、移除、重命名、删除', async () => {
   const nav = win.getByRole('navigation', { name: '主导航' })
   const name = 'E2E 测试歌单'

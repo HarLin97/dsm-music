@@ -143,6 +143,7 @@ export default function Sidebar({ rail }) {
 
       <div className="sb-scroll">
         <Item to="/" icon={Icon.Home} end rail={rail}>主页</Item>
+        <Item to="/wall" icon={Icon.Wall} rail={rail}>海报墙</Item>
 
         {rail ? <div className="sb-divider" /> : <div className="sb-section">资料库</div>}
         <Item to="/recent" icon={Icon.Disc} rail={rail}>最近添加</Item>

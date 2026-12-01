@@ -47,6 +47,7 @@
 - **歌曲信息编辑**：歌曲右键菜单的“编辑歌曲信息…”可修改标题、艺术家、专辑、专辑艺术家、作曲、流派、年份、音轨、碟片和内嵌歌词；多选后可以批量修改勾选的字段（一次最多 100 首）。保存会直接写回 NAS 上的音乐文件（TagLib），需要 `tag_edit` 权限；保存前会再次确认。
 - **歌词**：播放栏歌词按钮 / Ctrl+L 打开歌词面板，全屏播放页显示同步歌词，支持双语译文；独立桌面悬浮歌词窗口、样式设置和托盘入口；悬浮球显示当前歌词行。歌词优先取 NAS（`getlyrics` / NAS 歌词插件 `searchlyrics`），为空时用 LRCLIB 兜底。
 - **全屏播放页**：封面取色动态模糊背景、歌词、播放队列、音质信息。
+- **海报墙**：侧栏或播放栏进入的全屏沉浸式拼贴，资料库专辑封面铺满窗口主区域（保留底部播放栏）并缓慢自动滚动；中央玻璃卡片显示当前歌曲同步歌词、红心与播放 / 暂停，点击任意封面可直接播放整张专辑，右键使用专辑菜单。
 - **系统集成**：Windows 媒体控制（SMTC）、键盘媒体键、窗口标题显示当前歌曲。
 - **在线升级**：自动检查 GitHub Releases，发现新版本后在主窗口横幅和系统托盘提醒；下载优先直连 GitHub，失败后自动切换国内常用镜像（gh-proxy.com、ghproxy.net、ghfast.top 等），并校验 SHA-256。Windows 安装版静默安装、便携版复制后启动；Linux AppImage 原地替换、deb 打开系统安装器；macOS 替换 `.app` 后重启。
 - **MCP 服务**：账户菜单启用后，Codex / Claude 等 MCP 客户端可通过独立的 `dsm-music-mcp.exe` 搜索资料库、查看正在播放并控制播放器；仅 Windows，只监听本机命名管道，不开放端口。
@@ -76,7 +77,7 @@
 | Alt + ← / → | 后退 / 前进 |
 | ↑ ↓ Home End Enter | 歌曲列表中移动 / 播放 |
 | Ctrl + A | 歌曲列表全选 |
-| Esc | 关闭菜单 / 面板 / 全屏播放页 |
+| Esc | 关闭菜单 / 面板 / 全屏播放页 / 海报墙 |
 
 ## 下载
 
@@ -172,6 +173,7 @@ DSM_SERVER=192.168.1.10:5000 DSM_ACCOUNT=demo DSM_PASSWORD=secret DSM_OTP=123456
 
 ```text
 electron/main.js      主进程：登录、dsm:// 协议代理、窗口、托盘、封面缓存接线
+electron/dsmProxyPolicy.js dsm:// 代理允许的 Audio Station 读写方法白名单
 electron/synology.js  群晖纯函数：地址、URL、登录参数、错误码、会话头
 electron/dsmClient.js 群晖 API 客户端（注入 fetch）
 electron/lyricsSource.js LRCLIB 歌词兜底
@@ -185,6 +187,7 @@ src/components/TagEditor.jsx 歌曲标签编辑对话框
 src/store.js          播放器 / 界面 / 登录状态（zustand）
 src/components/       播放栏、侧边栏、歌曲列表、卡片、菜单、全屏播放页
 src/pages/            各页面
+src/wall/             海报墙：分带排版、无限滚动、歌词卡片
 dev/mock-dsm.js       Audio Station 模拟服务器
 test/                 单元测试
 e2e/                  端到端测试

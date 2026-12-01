@@ -17,6 +17,7 @@ const { createMcpServer, MCP_TOOLS } = require('./mcp/handlers')
 const { createLibrary } = require('./mcp/library')
 const { createMcpDsm } = require('./mcp/dsm')
 const { createPlayerBridge } = require('./mcp/player')
+const { isAudioStationWrite, isProxyMethodAllowed } = require('./dsmProxyPolicy')
 
 const isDev = process.env.NODE_ENV === 'development'
 const userData = process.env.DSM_USER_DATA
@@ -644,12 +645,10 @@ function registerProxy() {
     const targetPath = apiPath ? `/webapi/${apiPath}` : u.pathname
     const target = withSession(state.base + targetPath + u.search, state.sid)
 
-    // 代理只服务于 Audio Station 接口：读请求走 GET，只有歌单写操作和 Song/setrating 允许 POST。
-    // 不能让渲染层借它访问 DSM 其它 API 或发任意写请求。
-    const isPlaylistWrite = api === 'SYNO.AudioStation.Playlist' && ['create', 'rename', 'delete', 'updatesongs'].includes(method)
-    const isSongWrite = api === 'SYNO.AudioStation.Song' && method === 'setrating'
-    const isWrite = isPlaylistWrite || isSongWrite
-    if (request.method !== 'GET' && request.method !== 'HEAD' && !(request.method === 'POST' && isWrite)) return new Response('method not allowed', { status: 405 })
+    // 代理只服务于 Audio Station 接口：读请求走 GET，只有白名单里的写操作允许 POST。
+    // 白名单在 electron/dsmProxyPolicy.js（纯函数、有单测），不要让渲染层发任意写请求。
+    const isWrite = isAudioStationWrite(api, method)
+    if (!isProxyMethodAllowed(api, method, request.method)) return new Response('method not allowed', { status: 405 })
     if (!api.startsWith('SYNO.AudioStation.')) return new Response('forbidden', { status: 403 })
 
     if (covers && request.method === 'GET' && api === 'SYNO.AudioStation.Cover') {

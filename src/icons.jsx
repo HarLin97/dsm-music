@@ -62,6 +62,7 @@ export const Download = (p) => <I {...p}><path d="M12 3.5v11.5M7.5 10.5 12 15l4.
 export const Disc = (p) => <I {...p}><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="2.5" /></I>
 export const Heart = (p) => <I {...p}><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z" /></I>
 export const HeartFill = (p) => <I fill {...p}><path d="M12 20.5S3.8 15.6 3.8 9.6a4.7 4.7 0 0 1 8.2-3.1 4.7 4.7 0 0 1 8.2 3.1c0 6-8.2 10.9-8.2 10.9z" /></I>
+export const Wall = (p) => <I {...p}><rect x="3.5" y="3.5" width="8" height="10.5" rx="1.4" /><rect x="3.5" y="15.5" width="8" height="5" rx="1.4" /><rect x="14.5" y="3.5" width="6" height="6.5" rx="1.4" /><rect x="14.5" y="11.5" width="6" height="9" rx="1.4" /></I>
 export const Wave = (p) => <I {...p}><path d="M3 12h2M7 8v8M11 5v14M15 9v6M19 7v10M21 12h0" /></I>
 
 // 正在播放的跳动音柱
