@@ -207,6 +207,30 @@ export const useUI = create((set, get) => ({
       get().showToast('添加失败：' + e.message)
     }
   },
+  async favoriteSongs(songs) {
+    const todo = (songs || []).filter((s) => s?.id && !s.favorite)
+    if (!todo.length) return get().showToast('已在“喜欢的歌曲”中')
+    const ids = new Set(todo.map((s) => s.id))
+    const patch = (list) => list.map((s) => (ids.has(s.id) ? { ...s, favorite: true, rating: 5 } : s))
+    const p = usePlayer.getState()
+    usePlayer.setState({ queue: patch(p.queue), original: patch(p.original) })
+    usePlayer.getState()._persist()
+
+    const results = await Promise.allSettled(todo.map((s) => api.setFavorite(s.id, true)))
+    const failed = new Set(todo.filter((_, i) => results[i].status === 'rejected').map((s) => s.id))
+    const done = todo.filter((s) => !failed.has(s.id))
+    done.forEach((s) => window.dispatchEvent(new CustomEvent('dsm:favorite-changed', { detail: { id: s.id, favorite: true } })))
+
+    if (failed.size) {
+      const undo = (list) => list.map((s) => (failed.has(s.id) ? { ...s, favorite: false, rating: 0 } : s))
+      usePlayer.setState({ queue: undo(usePlayer.getState().queue), original: undo(usePlayer.getState().original) })
+      usePlayer.getState()._persist()
+      failed.forEach((id) => window.dispatchEvent(new CustomEvent('dsm:favorite-changed', { detail: { id, favorite: false } })))
+      get().showToast(`${done.length} 首已添加，${failed.size} 首失败`)
+    } else {
+      get().showToast(`已将 ${done.length} 首歌曲添加到“喜欢的歌曲”`)
+    }
+  },
 }))
 
 // ---------- 鉴权 ----------
@@ -450,6 +474,27 @@ export const usePlayer = create((set, get) => ({
     set({ repeat: r })
   },
 
+  async toggleFavorite(song) {
+    if (!song?.id) return
+    const on = !song.favorite
+    const prevRating = song.rating || 0
+    const patch = (list) => list.map((s) => (s.id === song.id ? { ...s, favorite: on, rating: on ? 5 : 0 } : s))
+    set({ queue: patch(get().queue), original: patch(get().original) })
+    get()._persist()
+    const req = api.setFavorite(song.id, on)
+    window.dispatchEvent(new CustomEvent('dsm:favorite-changed', { detail: { id: song.id, favorite: on } }))
+    try {
+      await req
+      useUI.getState().showToast(on ? '已添加到“喜欢的歌曲”' : '已从“喜欢的歌曲”移除')
+    } catch (e) {
+      const undo = (list) => list.map((s) => (s.id === song.id ? { ...s, favorite: !on, rating: prevRating } : s))
+      set({ queue: undo(get().queue), original: undo(get().original) })
+      get()._persist()
+      window.dispatchEvent(new CustomEvent('dsm:favorite-changed', { detail: { id: song.id, favorite: !on } }))
+      useUI.getState().showToast('操作失败：' + e.message)
+    }
+  },
+
   stop() {
     audio.pause()
     audio.removeAttribute('src')
@@ -587,6 +632,7 @@ function broadcast() {
     artist: song?.artist || '',
     album: song?.album || '',
     coverId: song?.coverId || '',
+    favorite: !!song?.favorite,
     server: useAuth.getState().server,
     playing: s.playing,
     loading: s.loading,
@@ -622,9 +668,11 @@ useUI.subscribe((s, prev) => { if (s.motion !== prev.motion || s.palette !== pre
 
 window.dsm?.onPlayerCommand?.((cmd, arg) => {
   const p = usePlayer.getState()
+  const song = p.queue[p.index]
   if (cmd === 'toggle') p.toggle()
   else if (cmd === 'next') p.next()
   else if (cmd === 'prev') p.prev()
+  else if (cmd === 'favorite' && song) p.toggleFavorite(song)
   else if (cmd === 'volume' && Number.isFinite(arg)) p.setVolume((p.muted ? 0 : p.volume) + arg)
 })
 
