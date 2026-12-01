@@ -143,7 +143,11 @@ function cached(key, ttl, fn) {
 function patchSongRating(id, rating) {
   if (!songsCache) return
   const song = songsCache.find((s) => s.id === id)
-  if (song) { song.rating = rating; song.favorite = rating === 5 }
+  if (song) {
+    song.rating = rating
+    song.favorite = rating === 5
+    songsAt = Date.now() // 乐观更新后延长缓存有效期，避免事件触发的 reload 在 POST 完成前重新拉取旧数据
+  }
 }
 
 // ---------- 公开接口 ----------
