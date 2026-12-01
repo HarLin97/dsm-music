@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { useAuth, useUI } from '../store'
@@ -154,10 +154,15 @@ export function Favorites() {
       .catch((error) => setState({ items: null, error }))
   }, [])
   useEffect(() => { load() }, [load])
+  const reloadTimer = useRef(0)
   useEffect(() => {
-    const h = () => load()
+    // 批量喜欢会逐首派发事件；合并到同一个 tick 只重新读取一次列表
+    const h = () => {
+      clearTimeout(reloadTimer.current)
+      reloadTimer.current = setTimeout(() => { reloadTimer.current = 0; load() }, 0)
+    }
     window.addEventListener('dsm:favorite-changed', h)
-    return () => window.removeEventListener('dsm:favorite-changed', h)
+    return () => { clearTimeout(reloadTimer.current); window.removeEventListener('dsm:favorite-changed', h) }
   }, [load])
 
   const { items, error } = state
