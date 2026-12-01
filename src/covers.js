@@ -32,16 +32,15 @@ function entryOf(id, size) {
   }
   return e
 }
+const clearRetry = (e) => { clearTimeout(e.retryTimer); e.retryTimer = null }
 function drop(e) {
   if (e.url) URL.revokeObjectURL(e.url)
-  clearTimeout(e.retryTimer)
-  e.retryTimer = null
+  clearRetry(e)
   entries.delete(e.k)
   const set = byId.get(e.id)
   set?.delete(e)
   if (set && !set.size) byId.delete(e.id)
 }
-const clearRetry = (e) => { clearTimeout(e.retryTimer); e.retryTimer = null }
 
 export const getCoverScope = () => scope
 
@@ -138,7 +137,11 @@ async function load(e) {
         // token 失效 / 网关拒绝：重登一次再试，不能当成“封面不存在”
         e.reauth = true
         const ok = await reloginOnce().catch(() => null)
-        if (ok?.ok) r = await fetchCover(e)
+        if (!ok?.ok) {
+          window.dispatchEvent(new CustomEvent('dsm:auth-lost'))
+          throw new Error('登录已失效')
+        }
+        r = await fetchCover(e)
       }
       if (MISSING.has(r.status)) { result = 'missing'; break }
       if (!r.ok) throw new Error('HTTP ' + r.status)
@@ -150,9 +153,8 @@ async function load(e) {
       result = 'done'
     } catch {}
   }
-  if (result === 'done' && !entries.has(e.k)) {
-    URL.revokeObjectURL(e.url)
-    e.url = ''
+  if (!entries.has(e.k)) {
+    if (result === 'done' && e.url) { URL.revokeObjectURL(e.url); e.url = '' }
     e.status = 'idle'
     return
   }

@@ -8,6 +8,7 @@ const {
   parseLogin,
   authErrorText,
   isSessionError,
+  coverSessionStatus,
   withSession,
   sessionHeaders,
   coverUrl,
@@ -118,5 +119,25 @@ describe('会话与封面 URL', () => {
     expect(coverUrl('http://nas', 'album:a1', 160)).toBe('')
     expect(coverUrl('http://nas', 'artist:ar1', 160)).toBe('')
     expect(coverUrl('http://nas', '', 160)).toBe('')
+  })
+})
+
+describe('coverSessionStatus', () => {
+  const body = (code) => Buffer.from(JSON.stringify({ success: false, error: { code } }))
+
+  it('200 + JSON 会话错误映射成 401', () => {
+    expect(coverSessionStatus(200, 'application/json', body(119))).toBe(401)
+  })
+  it('200 + text/plain 的会话错误同样映射成 401', () => {
+    expect(coverSessionStatus(200, 'text/plain', body(106))).toBe(401)
+  })
+  it('200 + JSON 的非会话错误保持 200', () => {
+    expect(coverSessionStatus(200, 'application/json', body(500))).toBe(200)
+  })
+  it('200 + 图片原样返回', () => {
+    expect(coverSessionStatus(200, 'image/png', Buffer.from([0x89, 0x50]))).toBe(200)
+  })
+  it('非 200 原样返回', () => {
+    expect(coverSessionStatus(404, 'application/json', body(119))).toBe(404)
   })
 })

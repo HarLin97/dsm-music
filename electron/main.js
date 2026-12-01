@@ -2,7 +2,7 @@ const { app, BrowserWindow, ipcMain, protocol, net, session, safeStorage, native
 const path = require('path')
 const fs = require('fs')
 const { friendlyError, abortAfter, streamWithIdle } = require('./util')
-const { normalizeBase, hostOf, coverUrl, authErrorText, isSessionError, sessionHeaders, withSession } = require('./synology')
+const { normalizeBase, hostOf, coverUrl, authErrorText, isSessionError, coverSessionStatus, sessionHeaders, withSession } = require('./synology')
 const { createDsmClient } = require('./dsmClient')
 const { createTray, BALL_MODES } = require('./tray')
 const { createBall } = require('./ball')
@@ -493,17 +493,13 @@ async function serveCover(u, target) {
     const method = q.get('method') || ''
     const kind = method === 'getalbumcover' ? 'album' : method === 'getartistcover' ? 'artist' : 'song'
     const key = coverKey(state.base, `${kind}:${q.get('id') || ''}`, q.get('size') || '')
-    let r = await covers.get(key, target)
-    // DSM 会话过期常以 HTTP 200 + JSON 错误体返回；映射成 401，让渲染层走重登分支
-    if (r.status === 200 && (r.type || '').includes('json')) {
-      let parsed = null
-      try { parsed = JSON.parse(r.body.toString()) } catch {}
-      if (parsed && parsed.success === false && isSessionError(parsed.error?.code)) {
-        return new Response(r.body, {
-          status: 401,
-          headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' },
-        })
-      }
+    const r = await covers.get(key, target)
+    const status = coverSessionStatus(r.status, r.type, r.body)
+    if (status !== r.status) {
+      return new Response(r.body, {
+        status,
+        headers: { 'content-type': r.type || 'application/json', 'access-control-allow-origin': '*' },
+      })
     }
     const headers = { 'content-type': r.type || 'application/octet-stream', 'access-control-allow-origin': '*', 'x-dsm-cache': r.source }
     if (r.status === 200) headers['cache-control'] = 'public, max-age=604800'

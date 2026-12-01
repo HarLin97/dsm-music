@@ -79,6 +79,18 @@ const authErrorText = (code) => AUTH_ERRORS[code] || `登录失败（${code || '
 const SESSION_CODES = new Set([106, 107, 119])
 const isSessionError = (code) => SESSION_CODES.has(Number(code))
 
+// 封面代理可能收到 HTTP 200 的 DSM 会话错误（success:false, code 106/107/119）。
+// 把这种响应映射成 401，渲染层才会走重登分支；图片和其它错误原样返回。
+function coverSessionStatus(status, type, body) {
+  if (status !== 200) return status
+  const t = String(type || '').toLowerCase()
+  if (t.startsWith('image/')) return status
+  let parsed = null
+  try { parsed = JSON.parse(Buffer.isBuffer(body) ? body.toString('utf8') : String(body)) } catch {}
+  if (!parsed || parsed.success !== false) return status
+  return isSessionError(parsed.error && parsed.error.code) ? 401 : status
+}
+
 function withSession(url, sid) {
   const u = new URL(url)
   if (sid) u.searchParams.set('_sid', sid)
@@ -121,6 +133,7 @@ module.exports = {
   parseLogin,
   authErrorText,
   isSessionError,
+  coverSessionStatus,
   withSession,
   sessionHeaders,
   coverUrl,
