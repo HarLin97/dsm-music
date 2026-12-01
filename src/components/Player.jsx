@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { usePlayer, useUI, useCurrent } from '../store'
 import { fmtTime, useCoverColor, useViewport } from '../lib'
 import { hasTranslation, lineAt, lineProgress, loadLyrics, peekLyrics } from '../lyrics'
-import { Cover, Seg, Spinner, useSongMenu } from './common'
+import { Cover, HeartIcon, Seg, Spinner, useSongMenu } from './common'
 import { closeFullPlayer, openFullPlayer } from '../motion'
 import * as Icon from '../icons'
 
@@ -177,6 +177,7 @@ export function PlayerBar() {
   const openLyricsSettings = useUI((s) => s.openLyricsSettings)
   const scrub = useScrub()
   const songMenu = useSongMenu()
+  const toggleFavorite = usePlayer((s) => s.toggleFavorite)
 
   return (
     <footer className="playerbar" aria-label="播放器">
@@ -195,6 +196,9 @@ export function PlayerBar() {
               </div>
             </div>
             <div className="pb-actions">
+              <button className={`icon-btn ${song.favorite ? 'on' : ''}`} onClick={() => toggleFavorite(song)} title={song.favorite ? '取消喜欢' : '喜欢'} aria-label={song.favorite ? '取消喜欢' : '喜欢'} aria-pressed={!!song.favorite}>
+                <HeartIcon on={song.favorite} size={17} />
+              </button>
               <button
                 className="icon-btn"
                 aria-label="更多"
@@ -506,6 +510,7 @@ export function FullPlayer() {
   const scrub = useScrub()
   const navigate = useNavigate()
   const songMenu = useSongMenu()
+  const toggleFavorite = usePlayer((s) => s.toggleFavorite)
   const closeRef = useRef(null)
 
   useEffect(() => {
@@ -544,6 +549,15 @@ export function FullPlayer() {
                   {song.album && <><span className="fp-dash">—</span><button className="lnk" onClick={() => song.albumId && go(`/album/${song.albumId}`)}>{song.album}</button></>}
                 </div>
               </div>
+              <button
+                className="fp-round"
+                onClick={() => toggleFavorite(song)}
+                title={song.favorite ? '取消喜欢' : '喜欢'}
+                aria-label={song.favorite ? '取消喜欢' : '喜欢'}
+                aria-pressed={!!song.favorite}
+              >
+                <HeartIcon on={song.favorite} size={18} />
+              </button>
               <button
                 className="fp-round"
                 aria-label="更多"
