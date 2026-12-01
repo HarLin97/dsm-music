@@ -11,6 +11,11 @@ const { createCoverCache, coverKey } = require('./coverCache')
 const { fetchLrclib } = require('./lyricsSource')
 const { createUpdater } = require('./updater')
 const { createUpdateHttp } = require('./updateHttp')
+const { createMcpService, pipeName } = require('./mcp')
+const { createMcpServer, MCP_TOOLS } = require('./mcp/handlers')
+const { createLibrary } = require('./mcp/library')
+const { createMcpDsm } = require('./mcp/dsm')
+const { createPlayerBridge } = require('./mcp/player')
 
 const isDev = process.env.NODE_ENV === 'development'
 const userData = process.env.DSM_USER_DATA
@@ -102,8 +107,12 @@ let tray = null
 let ball = null
 let lyricsWin = null
 let updater = null
+let mcp = null
+let mcpLibrary = null
 let mainHidden = false // 主窗口被用户隐藏到托盘或最小化（启动时窗口还没显示出来不算）
 let quitting = false // 为 true 时关闭窗口即退出，不再最小化到托盘
+
+const playerBridge = createPlayerBridge({ getWindow: () => mainWindow })
 
 // 关闭窗口时最小化到托盘：Windows 默认开启，可在账户菜单或托盘菜单中关闭
 const closeToTray = () => readPrefs().closeToTray ?? process.platform === 'win32'
@@ -560,6 +569,87 @@ function registerProxy() {
   })
 }
 
+// ---------- MCP 服务 ----------
+// Windows 命名管道 + 独立 dsm-music-mcp.exe；默认关闭，prefs.mcpEnabled 控制。
+const mcpSupported = () => process.platform === 'win32'
+
+function mcpCliSource() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'bin', 'dsm-music-mcp.exe')
+    : path.join(app.getAppPath(), 'resources', 'bin', 'dsm-music-mcp.exe')
+}
+
+// 把 CLI 复制到稳定的用户目录，避免便携版每次解压到不同临时路径导致客户端配置失效。
+function ensureMcpCli() {
+  if (!mcpSupported()) return ''
+  const src = mcpCliSource()
+  if (!fs.existsSync(src)) return ''
+  const dir = path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'dsm-music', 'bin')
+  const dest = path.join(dir, 'dsm-music-mcp.exe')
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    const a = fs.statSync(src)
+    const b = fs.existsSync(dest) ? fs.statSync(dest) : null
+    if (!b || a.size !== b.size || a.mtimeMs > b.mtimeMs) fs.copyFileSync(src, dest)
+    return dest
+  } catch (e) {
+    console.error('[mcp] 复制 CLI 失败：', e.message)
+    return ''
+  }
+}
+
+function mcpConfig() {
+  const cli = ensureMcpCli()
+  if (!cli) {
+    return { cliPath: '', json: '', toml: '', error: '未找到 MCP CLI（resources/bin/dsm-music-mcp.exe），请先运行 npm run build:mcp-cli' }
+  }
+  const json = JSON.stringify({ mcpServers: { dsm_music: { command: cli } } }, null, 2)
+  // TOML 单引号字符串保留反斜杠；路径里出现单引号时退回 JSON 转义的双引号字符串。
+  const tomlPath = cli.includes("'") ? JSON.stringify(cli) : `'${cli}'`
+  const toml = `[mcp_servers.dsm_music]\ncommand = ${tomlPath}\n`
+  return { cliPath: cli, json, toml, error: '' }
+}
+
+function mcpInfo(status) {
+  const s = status || mcp?.status() || { running: false, error: '', clients: 0, pipe: pipeName() }
+  return {
+    supported: mcpSupported(),
+    enabled: readPrefs().mcpEnabled === true,
+    tools: MCP_TOOLS,
+    ...s,
+  }
+}
+
+function sendMcpStatus(status) {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.webContents.send('mcp:status', mcpInfo(status))
+}
+
+async function syncMcp() {
+  const enabled = mcpSupported() && readPrefs().mcpEnabled === true
+  if (!enabled) {
+    mcp?.stop()
+    mcp = null
+    mcpLibrary = null
+    sendMcpStatus()
+    return
+  }
+  if (mcp) {
+    mcp.start()
+    sendMcpStatus()
+    return
+  }
+  if (!dsm) return
+  const dsmForMcp = createMcpDsm({ getState: () => state, getClient: () => dsm, relogin })
+  mcpLibrary = createLibrary({ dsm: dsmForMcp })
+  mcp = createMcpService({
+    createServer: () => createMcpServer({ library: mcpLibrary, player: playerBridge, version: app.getVersion() }),
+    onStatus: sendMcpStatus,
+  })
+  mcp.start()
+  sendMcpStatus()
+}
+
 // ---------- IPC ----------
 function registerIpc() {
   ipcMain.handle('auth:restore', async () => {
@@ -722,6 +812,7 @@ function registerIpc() {
     syncLyrics()
     if (p && p.lyricsStyle) lyricsWin?.setStyle(readPrefs().lyricsStyle)
     if (p && 'updateAutoCheck' in p) updater?.setAutoCheck(p.updateAutoCheck !== false)
+    if (p && 'mcpEnabled' in p) syncMcp().catch((e) => console.error('[mcp]', e))
     tray?.refresh()
     return true
   })
@@ -753,6 +844,18 @@ function registerIpc() {
   ipcMain.handle('clipboard:write', (_e, { text } = {}) => {
     clipboard.writeText(String(text || ''))
     return true
+  })
+  ipcMain.handle('mcp:info', () => ({ ...mcpInfo(), config: mcpConfig() }))
+  ipcMain.handle('mcp:set-enabled', async (_e, on) => {
+    if (!mcpSupported()) return { ok: false, error: 'MCP 服务目前仅支持 Windows', ...mcpInfo(), config: mcpConfig() }
+    writePrefs({ ...readPrefs(), mcpEnabled: !!on })
+    await syncMcp()
+    tray?.refresh()
+    return { ok: true, ...mcpInfo(), config: mcpConfig() }
+  })
+  ipcMain.handle('mcp:get-config', () => mcpConfig())
+  ipcMain.on('player:invoke-result', (e, res) => {
+    if (mainWindow && e.sender === mainWindow.webContents) playerBridge.settle(res)
   })
   ipcMain.handle('tray:info', () => ({ available: !!tray, closeToTray: closeToTray(), ballMode: ballMode(), lyricsOn: lyricsOn() }))
   ipcMain.handle('lyrics:get', () => ({ on: lyricsOn(), style: { ...(readPrefs().lyricsStyle || {}) } }))
@@ -867,7 +970,7 @@ if (!gotLock) {
 } else {
   // 再次启动（例如双击桌面图标）时，把已在托盘中运行的窗口调出来
   app.on('second-instance', () => app.isReady() && showMainWindow())
-  app.on('before-quit', () => { quitting = true; updater?.dispose() })
+  app.on('before-quit', () => { quitting = true; updater?.dispose(); mcp?.stop(); playerBridge.dispose() })
   app.whenReady().then(() => {
     dsm = createDsmClient({ fetchImpl: (url, opts) => net.fetch(url, opts) })
     session.defaultSession.setCertificateVerifyProc(verifyCert)
@@ -881,6 +984,7 @@ if (!gotLock) {
     setupBall()
     setupLyrics()
     setupUpdater()
+    syncMcp().catch((e) => console.error('[mcp]', e))
     app.on('activate', showMainWindow)
   })
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })

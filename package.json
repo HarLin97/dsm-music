@@ -1,6 +1,6 @@
 {
   "name": "dsm-music",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "群晖音乐桌面客户端 · Apple Music 风格（基于 FN-Music-Apple 修改）",
   "main": "electron/main.js",
   "author": "dsm-music",
@@ -23,12 +23,13 @@
     "test": "vitest run",
     "test:e2e": "vite build && node --test --test-concurrency=1 \"e2e/**/*.test.mjs\"",
     "check": "npm run lint && npm test && npm run build",
+    "build:mcp-cli": "node scripts/build-mcp-cli.mjs",
     "screenshots": "vite build && node scripts/screenshots.mjs",
     "promo": "vite build && node scripts/promo/capture.mjs && node scripts/promo/render.mjs",
-    "dist": "vite build && electron-builder --win --publish never",
+    "dist": "npm run build:mcp-cli && vite build && electron-builder --win --publish never",
     "dist:linux": "vite build && electron-builder --linux --x64 --arm64 --publish never",
     "dist:mac": "vite build && electron-builder --mac --x64 --arm64 --publish never",
-    "dist:cn": "vite build && cross-env ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ electron-builder --win --publish never"
+    "dist:cn": "npm run build:mcp-cli && vite build && cross-env ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/ ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/ electron-builder --win --publish never"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -63,12 +64,19 @@
     "files": [
       "dist/**/*",
       "electron/**/*",
+      "shared/**/*",
       "build/icon.png",
       "build/tray/*.png",
       "package.json"
     ],
     "win": {
       "icon": "build/icon.png",
+      "extraResources": [
+        {
+          "from": "resources/bin/dsm-music-mcp.exe",
+          "to": "bin/dsm-music-mcp.exe"
+        }
+      ],
       "target": [
         {
           "target": "nsis",
@@ -130,5 +138,9 @@
   },
   "engines": {
     "node": ">=22"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "zod": "^4.6.7"
   }
 }

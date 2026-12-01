@@ -27,6 +27,7 @@
 - **全屏播放页**：封面取色动态模糊背景、歌词、播放队列、音质信息。
 - **系统集成**：Windows 媒体控制（SMTC）、键盘媒体键、窗口标题显示当前歌曲。
 - **在线升级**：自动检查 GitHub Releases，发现新版本后在主窗口横幅和系统托盘提醒；下载优先直连 GitHub，失败后自动切换国内常用镜像（gh-proxy.com、ghproxy.net、ghfast.top 等），并校验 SHA-256。Windows 安装版静默安装、便携版复制后启动；Linux AppImage 原地替换、deb 打开系统安装器；macOS 替换 `.app` 后重启。
+- **MCP 服务**：账户菜单启用后，Codex / Claude 等 MCP 客户端可通过独立的 `dsm-music-mcp.exe` 搜索资料库、查看正在播放并控制播放器；仅 Windows，只监听本机命名管道，不开放端口。
 - **外观**：浅色 / 深色 / 跟随系统；主题色经典红、墨绿、海蓝；壁纸、模糊与界面浓度。
 - **悬浮球**：桌面迷你播放器，显示封面、歌名、当前歌词行，支持播放控制、滚轮调音量、自由拖动与位置记忆。
 - **系统托盘**：关闭窗口后停留在托盘，音乐继续播放。
@@ -78,15 +79,39 @@ Windows、Linux 与 macOS 都支持应用内在线升级：启动后约 12 秒�
 
 GitHub API 未登录时每小时最多 60 次请求，因此自动检查限制为每 6 小时一次。Windows 0.3.0、Linux / macOS 0.5.0 及之后的版本内置更新器；更早的版本需要手动下载一次最新版，之后即可在线升级。下载地址、镜像列表和状态机设计见 `electron/updater.js`。
 
+## MCP 服务（Windows）
+
+启用后，Codex / Claude 等支持 MCP 的客户端可以通过独立 CLI 调用资料库与播放器；不需要安装 Node，也不需要端口或 token。
+
+1. 保持应用运行，打开「账户菜单 → MCP 服务…」并启用。
+2. 点「复制 Codex (TOML)」或「复制 JSON」，粘贴到客户端配置并重新加载客户端。
+3. 应用退出后 CLI 会退出；再次使用时由客户端重新拉起。应用未运行时 CLI 会重试约 3 秒后给出中文错误。
+
+Codex（`~/.codex/config.toml`），与 dbx 等 MCP 服务的配置方式一致：
+
+```toml
+[mcp_servers.dsm_music]
+command = 'C:\Users\<用户名>\AppData\Local\dsm-music\bin\dsm-music-mcp.exe'
+```
+
+Claude Desktop：
+
+```json
+{"mcpServers":{"dsm_music":{"command":"C:\\Users\\<用户名>\\AppData\\Local\\dsm-music\\bin\\dsm-music-mcp.exe"}}}
+```
+
+设置面板会把 CLI 复制到上面这个稳定路径并生成准确配置。工具包括资料库搜索、专辑 / 艺人 / 歌单 / 歌词、正在播放 / 队列，以及播放、暂停、切歌、seek、音量、随机 / 循环和队列管理；不提供标签编辑、文件写入或凭据读取。服务只通过当前 Windows 用户的命名管道与本机应用通信，不开放网络端口。
+
 ## 开发
 
-需要 Node.js 22 或更高版本。
+需要 Node.js 22 或更高版本；打包 Windows 版还需要 Go 1.22+（用于构建 MCP CLI）。
 
 ```bash
 npm install
 npm run dev          # Vite 热更新 + Electron
 npm start            # 构建后以生产模式运行
-npm run dist         # 打包 Windows x64 安装版 + 便携版
+npm run build:mcp-cli # 单独构建 resources/bin/dsm-music-mcp.exe（需要 Go）
+npm run dist         # 打包 Windows x64 安装版 + 便携版（自动构建 MCP CLI）
 npm run dist:linux   # 打包 Linux AppImage + deb（x64 / arm64）
 npm run dist:mac     # 打包 macOS dmg + zip（x64 / arm64）
 ```

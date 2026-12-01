@@ -5,6 +5,7 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
+import net from 'node:net'
 import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,6 +15,7 @@ import { _electron } from 'playwright-core'
 
 const require = createRequire(import.meta.url)
 const root = join(import.meta.dirname, '..')
+const MCP_CLI = join(root, 'resources', 'bin', 'dsm-music-mcp.exe')
 const PORT = String(15000 + Math.floor(Math.random() * 5000))
 const SERVER = `127.0.0.1:${PORT}`
 const userData = mkdtempSync(join(tmpdir(), 'dsm-e2e-'))
@@ -116,6 +118,40 @@ function assertKaraokeFill(fill) {
   assert.ok(Number.isFinite(p) && p >= 0 && p <= 1, `--lp 应为 0~1，实际为 "${fill.lp}"`)
   assert.equal(fill.clip, 'text')
   assert.match(fill.image, /linear-gradient/)
+}
+
+// 命名管道 / 子进程 stdout 上的 MCP JSON-RPC（换行分隔）读取器。
+function lineReader(stream) {
+  let buf = ''
+  const queue = []
+  const waiters = []
+  stream.on('data', (chunk) => {
+    buf += chunk.toString('utf8')
+    for (;;) {
+      const i = buf.indexOf('\n')
+      if (i < 0) break
+      const line = buf.slice(0, i)
+      buf = buf.slice(i + 1)
+      if (!line.trim()) continue
+      const msg = JSON.parse(line)
+      const w = waiters.shift()
+      if (w) w(msg)
+      else queue.push(msg)
+    }
+  })
+  return (ms = 8000) => {
+    if (queue.length) return Promise.resolve(queue.shift())
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('等待 MCP 响应超时')), ms)
+      waiters.push((msg) => { clearTimeout(timer); resolve(msg) })
+    })
+  }
+}
+
+function lineRpc(socket) {
+  const read = lineReader(socket)
+  const send = (msg) => socket.write(`${JSON.stringify(msg)}\n`)
+  return { read, send }
 }
 
 async function ballPage() {
@@ -598,6 +634,76 @@ test('在线更新：检查、显示直连地址并下载校验', async () => {
   await dialog.waitFor({ state: 'detached' })
   const banner = win.locator('.update-banner')
   if (await banner.count()) await banner.getByRole('button', { name: '稍后提醒' }).click()
+})
+
+test('MCP 服务：启用后可通过命名管道调用工具', { skip: process.platform !== 'win32' }, async () => {
+  await app.evaluate(({ app }) => app.emit('second-instance'))
+  await until(mainVisible, '主窗口应可见')
+
+  const info = await win.evaluate(() => window.dsm.mcpSetEnabled(true))
+  assert.equal(info.supported, true)
+  assert.equal(info.enabled, true)
+  assert.equal(info.running, true, info.error || 'MCP 服务应启动')
+
+  const socket = net.connect(info.pipe)
+  await new Promise((resolve, reject) => {
+    socket.once('connect', resolve)
+    socket.once('error', reject)
+  })
+  const { send, read } = lineRpc(socket)
+  send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'e2e', version: '1' } } })
+  const init = await read()
+  assert.equal(init.result.serverInfo.name, 'dsm-music')
+
+  send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+  send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+  const list = await read()
+  const names = list.result.tools.map((t) => t.name)
+  assert.ok(names.includes('search_library'))
+  assert.ok(names.includes('get_now_playing'))
+  assert.ok(names.includes('play_songs'))
+
+  send({ jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_now_playing', arguments: {} } })
+  const now = await read()
+  const snapshot = JSON.parse(now.result.content[0].text)
+  assert.ok(snapshot.song?.title, '应返回当前歌曲')
+
+  send({ jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'list_albums', arguments: { limit: 5 } } })
+  const albums = await read()
+  const page = JSON.parse(albums.result.content[0].text)
+  assert.ok(page.total > 0, '资料库应能读取专辑')
+
+  socket.destroy()
+  const off = await win.evaluate(() => window.dsm.mcpSetEnabled(false))
+  assert.equal(off.running, false)
+  assert.equal(off.enabled, false)
+})
+
+test('MCP CLI：独立 exe 可直接作为 stdio 客户端', { skip: process.platform !== 'win32' || !existsSync(MCP_CLI) }, async () => {
+  await app.evaluate(({ app }) => app.emit('second-instance'))
+  await until(mainVisible, '主窗口应可见')
+  const info = await win.evaluate(() => window.dsm.mcpSetEnabled(true))
+  assert.equal(info.running, true, info.error || 'MCP 服务应启动')
+
+  const child = spawn(MCP_CLI, [], { stdio: ['pipe', 'pipe', 'pipe'] })
+  let stderr = ''
+  child.stderr.on('data', (d) => { stderr += d.toString() })
+  const read = lineReader(child.stdout)
+  const send = (msg) => child.stdin.write(`${JSON.stringify(msg)}\n`)
+  try {
+    send({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'e2e-cli', version: '1' } } })
+    const init = await read()
+    assert.equal(init.result.serverInfo.name, 'dsm-music', stderr)
+
+    send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+    send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+    const list = await read()
+    assert.ok(list.result.tools.some((t) => t.name === 'get_now_playing'))
+  } finally {
+    child.stdin.end()
+    child.kill()
+    await win.evaluate(() => window.dsm.mcpSetEnabled(false))
+  }
 })
 
 test('关闭“最小化到托盘”后，关闭窗口即退出', async () => {

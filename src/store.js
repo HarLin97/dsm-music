@@ -40,6 +40,7 @@ export const useUI = create((set, get) => ({
   wallpaper: { ...DEFAULT_WALLPAPER, ...LS.get('wallpaper', {}) },
   wallpaperUrl: '', // 自选图片的 blob URL（图片本身存在主进程的 userData 里）
   appearanceOpen: false,
+  mcpSettingsOpen: false,
   motion: LS.get('motion', 'on'),
   sidebarCollapsed: LS.get('sbCollapsed', false),
   translation: LS.get('translation', true), // 双语歌词是否显示译文
@@ -174,6 +175,8 @@ export const useUI = create((set, get) => ({
   },
   openAppearance: () => set({ appearanceOpen: true }),
   closeAppearance: () => set({ appearanceOpen: false }),
+  openMcpSettings: () => set({ mcpSettingsOpen: true }),
+  closeMcpSettings: () => set({ mcpSettingsOpen: false }),
 
   async loadPlaylists() {
     try { set({ playlists: await api.playlists() }) } catch {}
@@ -361,6 +364,29 @@ export const usePlayer = create((set, get) => ({
     if (!audio.src) get()._load(queue[index], true, pendingSeek)
     else if (audio.paused) audio.play().catch(() => {})
     else audio.pause()
+  },
+
+  pause() {
+    if (!audio.paused) audio.pause()
+  },
+
+  resume() {
+    const s = get()
+    const song = s.queue[s.index]
+    if (!song || !audio.paused) return
+    if (!audio.src) get()._load(song, true, pendingSeek)
+    else audio.play().catch(() => {})
+  },
+
+  setShuffle(on) {
+    const { shuffle } = get()
+    if (!!on !== shuffle) get().toggleShuffle()
+  },
+
+  setRepeat(mode) {
+    if (!['off', 'all', 'one'].includes(mode)) return
+    LS.set('repeat', mode)
+    set({ repeat: mode })
   },
 
   next(auto = false) {
@@ -590,6 +616,74 @@ window.dsm?.onPlayerCommand?.((cmd, arg) => {
   else if (cmd === 'next') p.next()
   else if (cmd === 'prev') p.prev()
   else if (cmd === 'volume' && Number.isFinite(arg)) p.setVolume((p.muted ? 0 : p.volume) + arg)
+})
+
+// ---------- MCP 播放器桥（player:invoke 请求 / 响应） ----------
+const publicSong = ({ path, ...song }) => song
+
+function playerSnapshot() {
+  const s = usePlayer.getState()
+  const song = s.queue[s.index]
+  return {
+    song: song ? { id: song.id, title: song.title, artist: song.artist, album: song.album, coverId: song.coverId, duration: song.duration } : null,
+    playing: s.playing,
+    loading: s.loading,
+    positionSeconds: s.currentTime,
+    durationSeconds: s.duration,
+    volume: Math.round(s.volume * 100),
+    muted: s.muted,
+    shuffle: s.shuffle,
+    repeat: s.repeat,
+    index: s.index,
+    queueLength: s.queue.length,
+  }
+}
+
+function queuePage({ limit = 50, offset = 0 } = {}) {
+  const s = usePlayer.getState()
+  const total = s.queue.length
+  const start = Math.max(0, Number(offset) || 0)
+  const size = Math.max(1, Math.min(100, Number(limit) || 50))
+  const items = s.queue.slice(start, start + size).map(publicSong)
+  return { total, offset: start, limit: size, items, has_more: start + items.length < total, index: s.index }
+}
+
+const mcpCommands = {
+  snapshot: () => playerSnapshot(),
+  getQueue: (p) => queuePage(p),
+  play: (p) => {
+    const songs = (p.songs || []).map(publicSong)
+    if (songs.length) usePlayer.getState().play(songs, Math.min(p.startIndex || 0, songs.length - 1), { shuffle: !!p.shuffle })
+    return playerSnapshot()
+  },
+  pause: () => { usePlayer.getState().pause(); return playerSnapshot() },
+  resume: () => { usePlayer.getState().resume(); return playerSnapshot() },
+  toggle: () => { usePlayer.getState().toggle(); return playerSnapshot() },
+  next: () => { usePlayer.getState().next(); return playerSnapshot() },
+  prev: () => { usePlayer.getState().prev(); return playerSnapshot() },
+  seek: (p) => { usePlayer.getState().seek(Number(p.positionSeconds) || 0); return playerSnapshot() },
+  setVolume: (p) => { usePlayer.getState().setVolume((Number(p.volume) || 0) / 100); return playerSnapshot() },
+  setShuffle: (p) => { usePlayer.getState().setShuffle(!!p.enabled); return playerSnapshot() },
+  setRepeat: (p) => { usePlayer.getState().setRepeat(p.mode); return playerSnapshot() },
+  toggleMute: () => { usePlayer.getState().toggleMute(); return playerSnapshot() },
+  addToQueue: (p) => {
+    const songs = (p.songs || []).map(publicSong)
+    if (songs.length) usePlayer.getState().addToQueue(songs)
+    return playerSnapshot()
+  },
+  removeFromQueue: (p) => { usePlayer.getState().removeFromQueue(Number(p.index)); return playerSnapshot() },
+  clearUpcoming: () => { usePlayer.getState().clearUpcoming(); return playerSnapshot() },
+  stop: () => { usePlayer.getState().stop(); return playerSnapshot() },
+}
+
+window.dsm?.onPlayerInvoke?.(({ id, command, payload }) => {
+  try {
+    const fn = mcpCommands[command]
+    if (!fn) throw new Error(`不支持的播放命令：${command}`)
+    window.dsm.sendPlayerInvokeResult({ id, ok: true, result: fn(payload || {}) })
+  } catch (e) {
+    window.dsm.sendPlayerInvokeResult({ id, ok: false, error: e?.message || String(e) })
+  }
 })
 
 window.dsm?.onLyricsOnChanged?.((on) => useUI.setState({ floatingLyrics: !!on }))
