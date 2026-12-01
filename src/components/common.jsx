@@ -16,10 +16,14 @@ export const SONG_DRAG_TYPE = 'application/x-fnmusic-songs'
 export function Cover({ coverId, size, px = 600, round, className = '', alt = '', icon = 'note' }) {
   const ref = useRef(null)
   const { status, url, placeholder } = useCover(ref, coverId, px)
-  // 已在内存中的图片直接显示，不做淡入（例如返回上一页时）
-  const [shown, setShown] = useState(() => status === 'done')
-  const firstUrl = useRef(url)
-  useEffect(() => { if (url !== firstUrl.current) setShown(false) }, [url])
+  const [shown, setShown] = useState(false)
+  const imgRef = useRef(null)
+  // 磁盘缓存命中时 blob 可能在 <img> 挂载前就已解码（useCoverColor 也预解码同一个 blob），
+  // 此时 load 事件不会再派发；必须直接读 complete/naturalWidth，否则永久停在 opacity:0 的骨架屏。
+  useLayoutEffect(() => {
+    const img = imgRef.current
+    setShown(!!(img && img.complete && img.naturalWidth > 0))
+  }, [url])
 
   const Fallback = icon === 'person' ? Icon.Person : Icon.Note
   const failed = !coverId || status === 'missing' || status === 'fail'
@@ -33,7 +37,7 @@ export function Cover({ coverId, size, px = 600, round, className = '', alt = ''
       {!failed && !shown && !placeholder && <div className="cover-skeleton" />}
       {placeholder && <img src={placeholder} alt="" decoding="async" draggable={false} className="ph" />}
       {url && (
-        <img src={url} alt={alt} decoding="async" draggable={false} className={shown ? 'loaded' : ''} onLoad={() => setShown(true)} />
+        <img ref={imgRef} src={url} alt={alt} decoding="async" draggable={false} className={shown ? 'loaded' : ''} onLoad={() => setShown(true)} />
       )}
     </div>
   )
