@@ -13,7 +13,7 @@ import * as Icon from '../icons'
 const bridge = window.ball
 const RING_R = 28
 const RING_C = 2 * Math.PI * RING_R
-const EMPTY = { title: '', artist: '', coverId: '', server: '', playing: false, loading: false, duration: 0, currentTime: 0, at: 0, volume: 1, lyric: '', motion: 'on' }
+const EMPTY = { title: '', artist: '', coverId: '', server: '', playing: false, loading: false, duration: 0, currentTime: 0, at: 0, favorite: false, volume: 1, lyric: '', motion: 'on' }
 
 // ---------- 演示模式：在普通浏览器里打开 ball.html?demo 预览界面（无 Electron） ----------
 const demo = bridge ? null : new URLSearchParams(location.search)
@@ -24,6 +24,7 @@ const DEMO_STATE = demo && {
   lyric: demo.get('lyric') ?? '刮风这天 我试过握着你手',
   playing: demo.get('playing') !== '0',
   loading: demo.get('loading') === '1',
+  favorite: demo.get('favorite') === '1',
   duration: 269,
   currentTime: 96,
   at: Date.now(),
@@ -268,6 +269,9 @@ export default function Ball() {
                 <span key={state.playing ? 'pause' : 'play'} className="swap">{state.playing ? <Icon.Pause size={15} /> : <Icon.Play size={15} style={{ marginLeft: 2 }} />}</span>
               </button>
               <button className="ctrl" onClick={cmd('next')} title="下一首" aria-label="下一首"><Icon.Next size={15} /></button>
+              <button className={`ctrl fav ${state.favorite ? 'on' : ''}`} onClick={cmd('favorite')} title={state.favorite ? '取消喜欢' : '喜欢'} aria-label={state.favorite ? '取消喜欢' : '喜欢'} aria-pressed={!!state.favorite}>
+                {state.favorite ? <Icon.HeartFill size={15} /> : <Icon.Heart size={15} />}
+              </button>
             </div>
           )}
         </div>

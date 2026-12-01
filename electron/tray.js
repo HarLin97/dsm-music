@@ -25,7 +25,7 @@ const BALL_MODES = [['always', '始终显示'], ['hidden', '主窗口隐藏时�
 /**
  * @param {object} o
  * @param {() => void} o.show            显示并聚焦主窗口
- * @param {(cmd: string) => void} o.command  发送播放控制命令到渲染进程（toggle / next / prev）
+ * @param {(cmd: string) => void} o.command  发送播放控制命令到渲染进程（toggle / next / prev / favorite）
  * @param {() => boolean} o.getCloseToTray
  * @param {(on: boolean) => void} o.setCloseToTray
  * @param {() => string} o.getBallMode
@@ -35,7 +35,7 @@ const BALL_MODES = [['always', '始终显示'], ['hidden', '主窗口隐藏时�
  */
 function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode, setBallMode, getLyricsOn, setLyricsOn, openLyricsSettings, checkUpdate, showUpdate, updateSupported = true, coverImage, quit }) {
   const tray = new Tray(trayIcon())
-  let player = { title: '', artist: '', coverId: '', playing: false }
+  let player = { title: '', artist: '', coverId: '', playing: false, favorite: false }
   let cover = null // 当前歌曲的封面缩略图（菜单图标）
   let update = null // 主进程更新器的最新状态
 
@@ -62,6 +62,7 @@ function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode
       { label: player.playing ? '暂停' : '播放', enabled: has, click: () => command('toggle') },
       { label: '上一首', enabled: has, click: () => command('prev') },
       { label: '下一首', enabled: has, click: () => command('next') },
+      { label: player.favorite ? '取消喜欢' : '喜欢', enabled: has, click: () => command('favorite') },
       { type: 'separator' },
       { label: '显示群晖音乐', click: show },
       updateItem(),
@@ -93,7 +94,7 @@ function createTray({ show, command, getCloseToTray, setCloseToTray, getBallMode
   return {
     refresh,
     setPlayer(p) {
-      const next = { title: String(p?.title || ''), artist: String(p?.artist || ''), coverId: String(p?.coverId || ''), playing: !!p?.playing }
+      const next = { title: String(p?.title || ''), artist: String(p?.artist || ''), coverId: String(p?.coverId || ''), playing: !!p?.playing, favorite: !!p?.favorite }
       if (Object.keys(next).every((k) => next[k] === player[k])) return
       const coverChanged = next.coverId !== player.coverId
       player = next
