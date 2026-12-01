@@ -486,6 +486,7 @@ audio.addEventListener('playing', () => {
   if (song?.id && song.id !== reportedPlayId) {
     reportedPlayId = song.id
     recordPlay(useAuth.getState().server, song)
+    window.dispatchEvent(new CustomEvent('dsm:recent-changed'))
   }
 })
 audio.addEventListener('waiting', () => usePlayer.setState({ loading: true }))

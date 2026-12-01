@@ -114,6 +114,11 @@ export function RecentlyPlayed() {
       .catch((e) => { setItems(null); setError(e) })
   }, [server])
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    const h = () => load()
+    window.addEventListener('dsm:recent-changed', h)
+    return () => window.removeEventListener('dsm:recent-changed', h)
+  }, [load])
 
   const remove = (picked) => {
     const ids = new Set(picked.map((x) => x.id))
