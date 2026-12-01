@@ -94,6 +94,16 @@ describe('封面磁盘缓存', () => {
     expect(readdirSync(dir)).toEqual([])
   })
 
+  it('401 不写入 missing，后续请求仍会重新拉取', async () => {
+    const nas = fakeNas()
+    nas.route('u', { status: 401, type: 'application/json', body: Buffer.from('{"success":false}') })
+    const c = createCoverCache({ dir, fetchUpstream: nas })
+    expect((await c.get('a'.repeat(40), 'u')).status).toBe(401)
+    nas.route('u', { status: 200, type: 'image/png', body: png() })
+    expect((await c.get('a'.repeat(40), 'u')).status).toBe(200)
+    expect(nas.calls).toHaveLength(2)
+  })
+
   it('服务器错误、非图片响应、空响应不缓存，下次重新请求', async () => {
     const nas = fakeNas()
     nas.route('e500', { status: 500, type: 'text/plain', body: 'err' })

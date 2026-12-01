@@ -74,13 +74,17 @@ async function raw(api, method, { version = 1, query, httpMethod = 'GET', timeou
 }
 
 let reloginPromise = null
+// token 失效时静默重登一次，并发请求共享同一次重登。封面等非 JSON 请求也走这里。
+export function reloginOnce() {
+  reloginPromise ||= window.dsm.relogin().finally(() => { reloginPromise = null })
+  return reloginPromise
+}
 async function call(api, method, opts) {
   try {
     return await raw(api, method, opts)
   } catch (e) {
     if (!SESSION_CODES.has(Number(e.code))) throw e
-    reloginPromise ||= window.dsm.relogin().finally(() => { reloginPromise = null })
-    const r = await reloginPromise
+    const r = await reloginOnce()
     if (!r.ok) {
       window.dispatchEvent(new CustomEvent('dsm:auth-lost'))
       throw new ApiError('登录已失效，请重新登录', e.code)

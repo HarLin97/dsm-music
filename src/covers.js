@@ -1,14 +1,16 @@
 // 封面加载（渲染进程）
 //
-// - 每张图（coverId + 尺寸）只请求一次，结果缓存为 blob URL；主进程另有磁盘缓存，重启后不必再找 NAS 要
 // - 排队加载，屏幕内的封面优先于预加载（屏幕外 400px 内）的封面；已滚出范围、无人等待的请求直接放弃
-// - 内存里已有同一封面更大的尺寸时直接用它；只有更小的尺寸时先拿来垫底，清晰版加载完再替换
-// - 封面不存在（4xx）本次运行内不再请求；网络错误重试两次，之后有组件重新挂载时再试
+// - 只有 400/404/410 才算“封面不存在”（本次运行内不再请求）；401/403 静默重登一次；
+//   其它错误（429、超时、返回非图片）按可重试处理，5s / 10s / 15s 自动重试，组件重新挂载时立即重试
 import { useEffect, useReducer, useRef, useState } from 'react'
-import { coverUrl } from './api'
+import { coverUrl, reloginOnce } from './api'
 
 const CONCURRENCY = 6 // 主进程会把同时访问 NAS 的封面请求限制在 3 个，这里多出的部分多为磁盘缓存命中
 const MAX_ENTRIES = 600
+const MISSING = new Set([400, 404, 410]) // 封面不存在 / coverId 无效
+const AUTH = new Set([401, 403]) // 凭证失效，重登后可以再试
+const TIMEOUT = 20000 // 单次尝试上限（主进程 30s 兜底）
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const sizeOf = (size) => size || Infinity // 不传尺寸 = 原图
 
@@ -24,7 +26,7 @@ function entryOf(id, size) {
   const k = `${scope}|${id}@${size || ''}`
   let e = entries.get(k)
   if (!e) {
-    entries.set(k, (e = { k, id, size, refs: 0, vis: 0, seq: 0, status: 'idle', url: '', subs: new Set() }))
+    entries.set(k, (e = { k, id, size, refs: 0, vis: 0, seq: 0, retry: 0, reauth: false, status: 'idle', url: '', subs: new Set() }))
     if (!byId.has(id)) byId.set(id, new Set())
     byId.get(id).add(e)
   }
@@ -32,11 +34,14 @@ function entryOf(id, size) {
 }
 function drop(e) {
   if (e.url) URL.revokeObjectURL(e.url)
+  clearTimeout(e.retryTimer)
+  e.retryTimer = null
   entries.delete(e.k)
   const set = byId.get(e.id)
   set?.delete(e)
   if (set && !set.size) byId.delete(e.id)
 }
+const clearRetry = (e) => { clearTimeout(e.retryTimer); e.retryTimer = null }
 
 export const getCoverScope = () => scope
 
@@ -75,6 +80,7 @@ function doneSmaller(id, size) {
 const notify = (e) => e.subs.forEach((f) => f())
 
 function request(e) {
+  clearRetry(e)
   if (e.status === 'fail') e.status = 'idle'
   if (e.status !== 'idle') return
   e.status = 'queued'
@@ -98,18 +104,48 @@ function pump() {
   }
 }
 
+// 失败后自动重试，避免“这一首就是不出图”只能靠切歌 / 重启
+function scheduleRetry(e) {
+  if (e.refs === 0 || e.retry >= 3) return
+  const wait = 5000 * (e.retry + 1)
+  e.retry++
+  clearRetry(e)
+  e.retryTimer = setTimeout(() => {
+    e.retryTimer = null
+    if (e.refs > 0 && e.status === 'fail') request(e)
+  }, wait)
+}
+
+async function fetchCover(e) {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), TIMEOUT)
+  try {
+    return await fetch(coverUrl(e.id, e.size), { signal: controller.signal })
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function load(e) {
-  e.status = 'loading' // 重试期间保持 loading，避免别处再发起一次
+  e.status = 'loading'
   let result = 'fail'
   for (let i = 0; i < 3 && result === 'fail'; i++) {
     if (i) await sleep(700 * i)
+    if (e.refs === 0) { result = 'idle'; break }
     try {
-      const r = await fetch(coverUrl(e.id, e.size))
-      if (r.status >= 400 && r.status < 500) { result = 'missing'; break } // 封面不存在 / ID 无效，重试也没用
+      let r = await fetchCover(e)
+      if (AUTH.has(r.status) && !e.reauth) {
+        // token 失效 / 网关拒绝：重登一次再试，不能当成“封面不存在”
+        e.reauth = true
+        const ok = await reloginOnce().catch(() => null)
+        if (ok?.ok) r = await fetchCover(e)
+      }
+      if (MISSING.has(r.status)) { result = 'missing'; break }
       if (!r.ok) throw new Error('HTTP ' + r.status)
       const blob = await r.blob()
       // 登录失效时服务器可能返回 JSON 错误，不能当成图片
       if (!blob.size || !blob.type.startsWith('image/')) throw new Error('not an image')
+      if (e.url) URL.revokeObjectURL(e.url)
       e.url = URL.createObjectURL(blob)
       result = 'done'
     } catch {}
@@ -121,7 +157,12 @@ async function load(e) {
     return
   }
   e.status = result
-  if (result === 'done') evict()
+  if (result === 'done') {
+    e.retry = 0
+    e.reauth = false
+    clearRetry(e)
+    evict()
+  } else if (result === 'fail') scheduleRetry(e)
   notify(e)
 }
 
@@ -147,7 +188,7 @@ export function acquireCover(id, size) {
   e.refs++
   e.vis++ // 主动请求的封面（当前歌曲等）按屏幕内处理，优先加载
   let released = false
-  const release = () => { if (!released) { released = true; e.refs--; e.vis--; e.subs.delete(check) } }
+  const release = () => { if (!released) { released = true; e.refs--; e.vis--; e.subs.delete(check); if (e.refs === 0) clearRetry(e) } }
   let resolve
   const promise = new Promise((r) => (resolve = r))
   const check = () => {
@@ -213,6 +254,7 @@ export function useCover(ref, coverId, size) {
     return () => {
       held.forEach((e) => e.refs--)
       target.subs.delete(force)
+      if (target.refs === 0) clearRetry(target)
       plan.current = null
     }
   }, [coverId, size, near])
