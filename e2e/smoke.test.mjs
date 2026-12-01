@@ -229,9 +229,10 @@ test('群晖账号登录（OTP + 记住设备）', async () => {
   await win.getByText('最近添加').first().waitFor()
 })
 
-test('侧栏提供最近播放入口', async () => {
+test('侧栏提供最近播放与喜欢的歌曲入口', async () => {
   const nav = win.getByRole('navigation', { name: '主导航' })
   assert.equal(await nav.getByRole('link', { name: '最近播放' }).count(), 1)
+  assert.equal(await nav.getByRole('link', { name: '喜欢的歌曲' }).count(), 1)
 })
 
 test('浏览歌曲并播放', async () => {
@@ -261,6 +262,30 @@ test('最近播放：记录刚播放的歌曲，可移除', async () => {
   await win.getByRole('menuitem', { name: '从最近播放中移除' }).click()
   await win.locator('.songlist .t1').getByText(playedTitle, { exact: true }).waitFor({ state: 'detached' })
   await win.getByText('还没有最近播放').waitFor()
+})
+
+test('喜欢的歌曲：红心添加与移除', async () => {
+  const nav = win.getByRole('navigation', { name: '主导航' })
+  await nav.getByRole('link', { name: '歌曲', exact: true }).click()
+  await win.getByRole('heading', { name: '歌曲' }).waitFor()
+
+  const row = win.locator('.songlist .song-row:not(.song-head)').first()
+  await row.waitFor()
+  assert.equal(await row.locator('.t1').innerText(), playedTitle)
+
+  await row.hover()
+  await row.getByRole('button', { name: '喜欢', exact: true }).click()
+  await row.getByRole('button', { name: '取消喜欢', exact: true }).waitFor()
+
+  await nav.getByRole('link', { name: '喜欢的歌曲', exact: true }).click()
+  await win.getByRole('heading', { name: '喜欢的歌曲' }).waitFor()
+  await win.locator('.songlist .t1').getByText(playedTitle, { exact: true }).waitFor()
+
+  const favRow = win.locator('.songlist .song-row:not(.song-head)').first()
+  await favRow.hover()
+  await favRow.getByRole('button', { name: '取消喜欢', exact: true }).click()
+  await win.locator('.songlist .t1').getByText(playedTitle, { exact: true }).waitFor({ state: 'detached' })
+  await win.getByText('还没有喜欢的歌曲').waitFor()
 })
 
 test('歌词面板显示同步歌词', async () => {
