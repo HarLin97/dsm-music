@@ -67,11 +67,11 @@ export default function Login() {
         <p className="login-sub">登录群晖 Audio Station 以收听你的资料库</p>
 
         <label className="field">
-          <span>服务器地址</span>
-          <input className="input" placeholder="192.168.1.10:5000 或 https://nas.example.com" value={server} onChange={(e) => setServer(e.target.value)} autoFocus />
+          <span>服务器地址 / QuickConnect</span>
+          <input className="input" placeholder="192.168.1.10:5000、nas.example.com 或 QuickConnect ID" value={server} onChange={(e) => setServer(e.target.value)} autoFocus />
         </label>
         <div className={`server-status ${info?.error ? 'bad' : info ? 'good' : ''}`}>
-          {info && !info.error && <><Icon.Check size={13} /> 已连接到群晖 Audio Station</>}
+          {info && !info.error && <><Icon.Check size={13} /> {info.quickConnect ? '已通过 QuickConnect 连接到 Audio Station' : '已连接到群晖 Audio Station'}</>}
           {info?.error && info.error}
         </div>
 
@@ -102,7 +102,7 @@ export default function Login() {
         </button>
 
         <p className="login-hint">
-          群晖不提供歌词接口；本应用是第三方客户端，与群晖科技无隶属关系。建议使用 HTTPS。
+          支持 NAS 地址、域名或 QuickConnect ID；QuickConnect 需要应用能访问 Synology 的 QuickConnect 服务。群晖不提供歌词接口；本应用是第三方客户端，与群晖科技无隶属关系。建议使用 HTTPS。
         </p>
       </form>
     </div>

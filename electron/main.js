@@ -4,6 +4,7 @@ const fs = require('fs')
 const { friendlyError, abortAfter, streamWithIdle } = require('./util')
 const { normalizeBase, hostOf, coverUrl, authErrorText, isSessionError, coverSessionStatus, sessionHeaders, withSession } = require('./synology')
 const { createDsmClient } = require('./dsmClient')
+const { createQuickConnect, quickConnectIdOf } = require('./quickconnect')
 const { createTray, BALL_MODES } = require('./tray')
 const { createBall } = require('./ball')
 const { createLyrics } = require('./lyricsWindow')
@@ -36,10 +37,22 @@ protocol.registerSchemesAsPrivileged([
 // ---------- 会话状态 ----------
 // 群晖登录后拿到 sid + synotoken；did 是“记住此设备”的设备令牌。
 const state = {
-  base: '', account: '', password: '', sid: '', synotoken: '', did: '', apiPaths: {},
+  base: '',
+  account: '',
+  password: '',
+  sid: '',
+  synotoken: '',
+  did: '',
+  apiPaths: {},
+  qcId: '', // QuickConnect ID；为空表示直连
+  qcOrigin: '', // https://<id>.<region>.quickconnect.to
+  qcPingpongPath: '',
+  serverLabel: '', // 界面上显示的服务器（QC 时是 <id>.quickconnect.to）
   playing: false, // 由 player:state 同步，供音频流空闲判定：用户暂停时不掐断流
 }
 let dsm = null // app.whenReady 后创建（依赖 net.fetch）
+let qcResolver = null
+let qcCached = null // 短时间复用同一个 QC ID 的解析结果，避免登录页探测与登录各建一次中继
 
 const storeFile = () => path.join(app.getPath('userData'), 'session.bin')
 const prefsFile = () => path.join(app.getPath('userData'), 'prefs.json')
@@ -47,6 +60,93 @@ const prefsFile = () => path.join(app.getPath('userData'), 'prefs.json')
 const trustedHosts = new Set()
 const trustHost = (url) => { const h = hostOf(url); if (h) trustedHosts.add(h) }
 const verifyCert = (req, cb) => cb(trustedHosts.has(String(req.hostname).toLowerCase().replace(/^\[(.*)\]$/, '$1')) ? 0 : -3)
+
+// QuickConnect 中继要求 Origin/Referer，且这两个头不能靠 fetch 的 headers 可靠设置；
+// 用 webRequest 统一补上（只针对 Synology 的 *.quickconnect.to）。
+function installQuickConnectHeaders() {
+  session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    try {
+      const u = new URL(details.url)
+      // 只给中继 origin（<id>.<region>.quickconnect.to/.cn）补头；global / control host
+      // 是普通的 Serv.php 接口，不需要 Origin。
+      const isRelay = u.hostname.endsWith('.quickconnect.to') || u.hostname.endsWith('.quickconnect.cn')
+      if (isRelay && u.hostname.split('.').length >= 3) {
+        details.requestHeaders.Origin = u.origin
+        details.requestHeaders.Referer = u.origin
+      }
+    } catch {}
+    callback({ requestHeaders: details.requestHeaders })
+  })
+}
+
+function authHeaders() {
+  // QC 走 Electron 会话的 Cookie jar（中继 pingpong 与 id=sid 都由它保存/发送），
+  // 手动 Cookie 头会覆盖 jar，所以这里只补 SynoToken。
+  if (state.qcId) return state.synotoken ? { 'X-SYNO-TOKEN': state.synotoken } : {}
+  return sessionHeaders(state.sid, state.synotoken)
+}
+
+// QC 登录成功后把 DSM 的 id=<sid> 写进会话 Cookie，后续请求由 jar 自动携带。
+async function setQcSessionCookie() {
+  if (!state.qcId || !state.qcOrigin || !state.sid) return
+  try {
+    await session.defaultSession.cookies.set({
+      url: state.qcOrigin,
+      name: 'id',
+      value: state.sid,
+      path: '/',
+      secure: true,
+      httpOnly: true,
+    })
+  } catch {}
+}
+
+async function clearQcSessionCookie() {
+  if (!state.qcOrigin) return
+  try { await session.defaultSession.cookies.remove(state.qcOrigin, 'id') } catch {}
+}
+
+// 解析用户输入：QuickConnect ID / *.quickconnect.to 走 QC；其余按直连地址处理。
+// commit=false 用于登录页的预检，避免并发的探测请求覆盖已经登录的 state。
+async function resolveServer(input, { commit = true } = {}) {
+  const qcId = quickConnectIdOf(input)
+  if (qcId) {
+    let cached = qcCached && qcCached.id === qcId && Date.now() - qcCached.at < 60_000 ? qcCached : null
+    if (!cached) {
+      qcResolver ||= createQuickConnect({
+        fetchImpl: (url, opts) => net.fetch(url, { ...opts, bypassCustomProtocolHandlers: true }),
+      })
+      // 解析失败时不改 state，避免把已经保存的直连/QC 会话弄坏。
+      const r = await qcResolver.resolve(qcId)
+      cached = { id: r.id, at: Date.now(), origin: r.origin, pingpongPath: r.pingpongPath, label: `${r.id}.quickconnect.to` }
+      qcCached = cached
+    }
+    if (commit) {
+      Object.assign(state, {
+        qcId,
+        qcOrigin: cached.origin,
+        qcPingpongPath: cached.pingpongPath,
+        base: cached.origin,
+        serverLabel: cached.label,
+      })
+    }
+    return { quickConnect: true, base: cached.origin, label: cached.label }
+  }
+  const base = normalizeBase(input)
+  if (!base) throw new Error('请输入服务器地址或 QuickConnect ID')
+  // 预检也需要信任用户填写的直连主机，才能用自签名证书完成 queryInfo。
+  trustHost(base)
+  if (commit) {
+    Object.assign(state, {
+      qcId: '',
+      qcOrigin: '',
+      qcPingpongPath: '',
+      base,
+      serverLabel: base,
+    })
+  }
+  return { quickConnect: false, base, label: base }
+}
 
 const TIMEOUT = { api: 15000, cover: 30000, stream: 30000, streamIdle: 15000 }
 
@@ -60,6 +160,8 @@ function saveSession() {
       synotoken: state.synotoken,
       did: state.did,
       apiPaths: state.apiPaths,
+      qcId: state.qcId,
+      serverLabel: state.serverLabel,
     })
     const buf = safeStorage.isEncryptionAvailable()
       ? Buffer.concat([Buffer.from('E1'), safeStorage.encryptString(payload)])
@@ -75,20 +177,36 @@ function loadSession() {
     const body = buf.subarray(2)
     const json = tag === 'E1' ? safeStorage.decryptString(body) : body.toString('utf8')
     Object.assign(state, JSON.parse(json))
+    if (state.qcId && !state.serverLabel) state.serverLabel = `${state.qcId}.quickconnect.to`
+    if (!state.serverLabel) state.serverLabel = state.base
     trustHost(state.base)
     return !!(state.base && state.sid)
   } catch { return false }
 }
 
 async function clearSession() {
-  state.base = ''; state.account = ''; state.password = ''; state.sid = ''; state.synotoken = ''; state.did = ''; state.apiPaths = {}
+  await clearQcSessionCookie()
+  state.base = ''
+  state.account = ''
+  state.password = ''
+  state.sid = ''
+  state.synotoken = ''
+  state.did = ''
+  state.apiPaths = {}
+  state.qcId = ''
+  state.qcOrigin = ''
+  state.qcPingpongPath = ''
+  state.serverLabel = ''
   try { fs.unlinkSync(storeFile()) } catch {}
 }
 
 // API 路径由 SYNO.API.Info 决定：不同 DSM/Audio Station 版本可能把
 // AudioStation.* 放在 entry.cgi 或 AudioStation/*.cgi，不能写死。
 async function refreshApiPaths() {
-  const info = await dsm.queryInfo(state.base)
+  const info = await dsm.queryInfo(state.base, {
+    headers: authHeaders(),
+    path: state.qcId ? 'entry.cgi' : 'query.cgi',
+  })
   const next = {}
   for (const [name, meta] of Object.entries(info || {})) {
     if (name.startsWith('SYNO.AudioStation.') && meta && meta.path) next[name] = meta.path
@@ -372,11 +490,17 @@ function relogin() {
         password: state.password,
         did: state.did,
         rememberDevice: !!state.did,
+      }, {
+        path: state.qcId ? 'entry.cgi' : 'auth.cgi',
       })
-      if (!r.ok) throw new Error(authErrorText(r.code))
+      if (!r.ok) {
+        if (state.qcId) qcCached = null
+        throw new Error(authErrorText(r.code))
+      }
       state.sid = r.sid
       state.synotoken = r.synotoken
       if (r.did) state.did = r.did
+      if (state.qcId) await setQcSessionCookie()
       try { await refreshApiPaths() } catch {}
       saveSession()
       return true
@@ -427,7 +551,7 @@ const chooseLyricsBackground = (win) => chooseImage(win, { title: '选择悬浮�
 // ---------- 封面磁盘缓存 ----------
 let covers = null
 const signedGet = async (url) => {
-  const headers = sessionHeaders(state.sid, state.synotoken)
+  const headers = authHeaders()
   const { signal, clear } = abortAfter(TIMEOUT.cover)
   try {
     const res = await net.fetch(withSession(url, state.sid), { headers, bypassCustomProtocolHandlers: true, signal })
@@ -480,7 +604,7 @@ async function tagEditorRequest(fields) {
   if (!state.base) throw new Error('尚未登录')
   const res = await net.fetch(state.base + TAG_EDITOR_PATH, {
     method: 'POST',
-    headers: { ...sessionHeaders(state.sid, state.synotoken), 'Content-Type': 'application/x-www-form-urlencoded' },
+    headers: { ...authHeaders(), 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams(fields).toString(),
     signal: AbortSignal.timeout(20000),
   })
@@ -537,7 +661,7 @@ function registerProxy() {
       const v = request.headers.get(h)
       if (v) headers.set(h, v)
     }
-    for (const [k, v] of Object.entries(sessionHeaders(state.sid, state.synotoken))) headers.set(k, v)
+    for (const [k, v] of Object.entries(authHeaders())) headers.set(k, v)
     const hasBody = request.method !== 'GET' && request.method !== 'HEAD'
     let body = hasBody ? await request.arrayBuffer() : undefined
     // 自定义协议的 POST body 在部分 Electron/Windows 组合下无法可靠透传；
@@ -658,7 +782,7 @@ async function syncMcp() {
     return
   }
   if (!dsm) return
-  const dsmForMcp = createMcpDsm({ getState: () => state, getClient: () => dsm, relogin })
+  const dsmForMcp = createMcpDsm({ getState: () => state, getClient: () => dsm, relogin, getHeaders: authHeaders })
   mcpLibrary = createLibrary({ dsm: dsmForMcp })
   mcp = createMcpService({
     createServer: () => createMcpServer({ library: mcpLibrary, player: playerBridge, version: app.getVersion() }),
@@ -672,7 +796,21 @@ async function syncMcp() {
 function registerIpc() {
   ipcMain.handle('auth:restore', async () => {
     if (!loadSession()) return { ok: false }
-    const ok = { ok: true, account: state.account, server: state.base }
+    if (state.qcId) {
+      try {
+        await resolveServer(`${state.qcId}.quickconnect.to`)
+        await setQcSessionCookie()
+      } catch (e) {
+        return {
+          ok: true,
+          account: state.account,
+          server: state.serverLabel || `${state.qcId}.quickconnect.to`,
+          offline: true,
+          error: `QuickConnect 连接失败：${friendlyError(e)}`,
+        }
+      }
+    }
+    const ok = { ok: true, account: state.account, server: state.serverLabel || state.base }
     try { await refreshApiPaths() } catch {}
     let probe
     try {
@@ -684,6 +822,8 @@ function registerIpc() {
         params: { offset: 0, limit: 1, library: 'shared' },
         sid: state.sid,
         synotoken: state.synotoken,
+        headers: authHeaders(),
+        withCookie: !state.qcId,
       })
     } catch (e) {
       // 传输层失败（DNS / 连接被拒 / 响应体读取失败）→ 视为离线，仍进入应用
@@ -702,12 +842,12 @@ function registerIpc() {
 
   ipcMain.handle('auth:server-info', async (_e, { server }) => {
     try {
-      const base = normalizeBase(server)
-      if (!base) throw new Error('请输入服务器地址')
-      trustHost(base)
-      const info = await dsm.queryInfo(base)
+      const resolved = await resolveServer(server, { commit: false })
+      const info = await dsm.queryInfo(resolved.base, {
+        path: resolved.quickConnect ? 'entry.cgi' : 'query.cgi',
+      })
       if (!info['SYNO.AudioStation.Song']) throw new Error('该 NAS 未安装 Audio Station')
-      return { ok: true, server: base, audioStation: true }
+      return { ok: true, server: resolved.label, audioStation: true, quickConnect: resolved.quickConnect }
     } catch (e) {
       return { ok: false, error: friendlyError(e) }
     }
@@ -715,15 +855,27 @@ function registerIpc() {
 
   ipcMain.handle('auth:login', async (_e, { server, account, password, otp, rememberDevice }) => {
     try {
-      const base = normalizeBase(server)
-      if (!base) throw new Error('请输入服务器地址')
-      trustHost(base)
-      const r = await dsm.login(base, { account, password, otp, rememberDevice })
-      if (!r.ok) return { ok: false, needOtp: [403, 406].includes(r.code), error: authErrorText(r.code), code: r.code }
-      Object.assign(state, { base, account, password, sid: r.sid, synotoken: r.synotoken, did: r.did || '' })
+      const resolved = await resolveServer(server)
+      const r = await dsm.login(resolved.base, { account, password, otp, rememberDevice }, {
+        path: resolved.quickConnect ? 'entry.cgi' : 'auth.cgi',
+      })
+      if (!r.ok) {
+        if (resolved.quickConnect) qcCached = null
+        return { ok: false, needOtp: [403, 406].includes(r.code), error: authErrorText(r.code), code: r.code }
+      }
+      Object.assign(state, {
+        base: resolved.base,
+        account,
+        password,
+        sid: r.sid,
+        synotoken: r.synotoken,
+        did: r.did || '',
+        serverLabel: resolved.label,
+      })
+      if (resolved.quickConnect) await setQcSessionCookie()
       try { await refreshApiPaths() } catch {}
       saveSession()
-      return { ok: true, account: state.account, server: state.base }
+      return { ok: true, account: state.account, server: state.serverLabel }
     } catch (e) {
       return { ok: false, error: friendlyError(e) }
     }
@@ -734,7 +886,14 @@ function registerIpc() {
   })
 
   ipcMain.handle('auth:logout', async () => {
-    try { await dsm.logout(state.base, { sid: state.sid }) } catch {}
+    try {
+      await dsm.logout(state.base, {
+        sid: state.sid,
+        headers: authHeaders(),
+        path: state.qcId ? 'entry.cgi' : 'auth.cgi',
+        withCookie: !state.qcId,
+      })
+    } catch {}
     await clearSession()
     return true
   })
@@ -996,6 +1155,7 @@ if (!gotLock) {
     dsm = createDsmClient({ fetchImpl: (url, opts) => net.fetch(url, opts) })
     session.defaultSession.setCertificateVerifyProc(verifyCert)
     session.defaultSession.setUserAgent(app.userAgentFallback)
+    installQuickConnectHeaders()
     covers = createCoverCache({ dir: path.join(app.getPath('userData'), 'covers'), fetchUpstream: signedGet })
     covers.init()
     registerProxy()

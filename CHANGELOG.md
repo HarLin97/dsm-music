@@ -1,5 +1,17 @@
 # 更新日志
 
+## 0.7.0
+
+### 新功能
+
+- 支持群晖 QuickConnect（全球 `quickconnect.to` 与中国区 `quickconnect.cn`）：登录页可直接输入 QuickConnect ID（或 `<id>.quickconnect.to` / `.cn`），应用通过 Synology 的 QuickConnect 服务解析中继地址并建立连接，无需公网端口或 DDNS。
+- QuickConnect 连接与直连共用登录、会话续期、资料库、封面、播放、歌词、标签编辑和 MCP；重启后会重新解析中继并恢复会话。
+
+### 说明
+
+- NAS 需已启用 QuickConnect，且本机能访问 `global.quickconnect.to` / `global.quickconnect.cn`；中继速度取决于 Synology 的中继服务。
+- 裸的、不含点 / 端口 / 斜杠的输入按 QuickConnect ID 处理；局域网单标签主机名请写成 `http://nas`。
+
 ## 0.6.0
 
 ### 新功能

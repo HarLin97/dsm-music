@@ -26,14 +26,14 @@ function createDsmClient({ fetchImpl, timeout = 20000 } = {}) {
   }
 
   return {
-    async login(base, creds) {
+    async login(base, creds, { headers = {}, path = 'auth.cgi' } = {}) {
       // 账号密码走 POST 表单体，不能出现在 URL（会进日志、代理和浏览器历史）
       const p = loginParams(creds)
       const { api, method, version, ...body } = p
-      const url = apiUrl(base, api, method, {}, version, 'auth.cgi')
+      const url = apiUrl(base, api, method, {}, version, path)
       const { data, status } = await json(url, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
         body: new URLSearchParams(body).toString(),
       })
       if (!data) return { ok: false, code: status }
@@ -43,26 +43,31 @@ function createDsmClient({ fetchImpl, timeout = 20000 } = {}) {
       return result
     },
 
-    async logout(base, { sid } = {}) {
+    async logout(base, { sid, headers = {}, path = 'auth.cgi', withCookie = true } = {}) {
       try {
         // URL 构造也可能抛错（非法 base），一并吞掉：登出失败不阻塞本地退出流程
-        const url = withSession(apiUrl(base, AUTH_API, 'logout', { session: SESSION_NAME }, AUTH_VERSION, 'auth.cgi'), sid)
-        await json(url, { headers: sessionHeaders(sid, '') })
+        const url = withSession(apiUrl(base, AUTH_API, 'logout', { session: SESSION_NAME }, AUTH_VERSION, path), sid)
+        await json(url, { headers: { ...(withCookie ? sessionHeaders(sid, '') : {}), ...headers } })
       } catch {}
       return { ok: true }
     },
 
-    async queryInfo(base) {
-      const url = apiUrl(base, 'SYNO.API.Info', 'query', { query: 'all' }, 1, 'query.cgi')
-      const { data } = await json(url)
+    async queryInfo(base, { headers = {}, path = 'query.cgi' } = {}) {
+      const url = apiUrl(base, 'SYNO.API.Info', 'query', { query: 'all' }, 1, path)
+      const { data } = await json(url, { headers })
       // 只有“响应体可读但不可用”才降级为空描述；网络/读取错误继续向上抛
       if (!data || data.success !== true) return {}
       return data.data || {}
     },
 
-    async call(base, { api, method, version = 1, params = {}, path = 'entry.cgi', sid, synotoken }) {
+    async call(base, { api, method, version = 1, params = {}, path = 'entry.cgi', sid, synotoken, headers = {}, withCookie = true }) {
       const url = withSession(apiUrl(base, api, method, params, version, path), sid)
-      const { data, status } = await json(url, { headers: sessionHeaders(sid, synotoken) })
+      // QuickConnect 使用 Electron 会话 Cookie jar（中继 + id=sid），不能再手动塞 Cookie，
+      // 否则会覆盖 jar；直连仍沿用显式 Cookie 头。
+      const baseHeaders = withCookie
+        ? sessionHeaders(sid, synotoken)
+        : (synotoken ? { 'X-SYNO-TOKEN': synotoken } : {})
+      const { data, status } = await json(url, { headers: { ...baseHeaders, ...headers } })
       if (!data) return { success: false, error: { code: status } }
       return data
     },

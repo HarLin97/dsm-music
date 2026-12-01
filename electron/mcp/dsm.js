@@ -10,7 +10,7 @@ function shared() {
   return sharedPromise
 }
 
-function createMcpDsm({ getState, getClient, relogin }) {
+function createMcpDsm({ getState, getClient, relogin, getHeaders = () => ({}) }) {
   async function call(api, method, { version = 1, params = {}, path } = {}) {
     const state = getState()
     if (!state.base || !state.sid) throw new McpToolError('尚未登录群晖账号')
@@ -23,6 +23,8 @@ function createMcpDsm({ getState, getClient, relogin }) {
       params,
       sid: state.sid,
       synotoken: state.synotoken,
+      headers: getHeaders(),
+      withCookie: !state.qcId,
     })
     let res
     try {
