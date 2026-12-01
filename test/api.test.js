@@ -202,3 +202,59 @@ describe('分页', () => {
     expect(calls.map((u) => u.searchParams.get('offset'))).toEqual(['0', '500', '1000'])
   })
 })
+
+describe('喜欢的歌曲（五星评分）', () => {
+  it('mapSong 解析评分，五星视为喜欢', () => {
+    const liked = mapSong({ ...songRaw, additional: { ...songRaw.additional, song_rating: { rating: 5 } } })
+    expect(liked).toMatchObject({ rating: 5, favorite: true })
+    const three = mapSong({ ...songRaw, additional: { ...songRaw.additional, song_rating: { rating: 3 } } })
+    expect(three).toMatchObject({ rating: 3, favorite: false })
+  })
+
+  it('setFavorite 写入 setrating；favorites 从缓存挑出五星', async () => {
+    clearCache()
+    const calls = []
+    const songs = [
+      songRaw,
+      { ...songRaw, id: 'music_2', title: '晴天', additional: { ...songRaw.additional, song_rating: { rating: 5 } } },
+    ]
+    globalThis.fetch = async (url) => {
+      const u = new URL(url)
+      calls.push(u)
+      if (u.searchParams.get('method') === 'list') {
+        return { status: 200, json: async () => ({ success: true, data: { offset: 0, total: songs.length, songs } }) }
+      }
+      return { status: 200, json: async () => ({ success: true, data: {} }) }
+    }
+
+    expect((await api.favorites()).map((s) => s.id)).toEqual(['music_2'])
+
+    await api.setFavorite('music_1', true)
+    expect((await api.favorites()).map((s) => s.id).sort()).toEqual(['music_1', 'music_2'])
+
+    const sets = calls.filter((u) => u.searchParams.get('method') === 'setrating')
+    expect(sets[0].searchParams.get('id')).toBe('music_1')
+    expect(sets[0].searchParams.get('rating')).toBe('5')
+    expect(sets[0].searchParams.get('version')).toBe('3')
+
+    await api.setFavorite('music_1', false)
+    expect((await api.favorites()).map((s) => s.id)).toEqual(['music_2'])
+  })
+
+  it('写入失败时回滚缓存', async () => {
+    clearCache()
+    const songs = [{ ...songRaw, additional: { ...songRaw.additional, song_rating: { rating: 5 } } }]
+    globalThis.fetch = async (url) => {
+      const u = new URL(url)
+      if (u.searchParams.get('method') === 'list') {
+        return { status: 200, json: async () => ({ success: true, data: { offset: 0, total: 1, songs } }) }
+      }
+      return { status: 200, json: async () => ({ success: false, error: { code: 500 } }) }
+    }
+
+    expect(await api.favorites()).toHaveLength(1)
+    await expect(api.setFavorite('music_1', false)).rejects.toThrow()
+    expect(await api.favorites()).toHaveLength(1)
+  })
+})
+

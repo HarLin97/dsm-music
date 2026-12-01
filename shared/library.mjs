@@ -4,6 +4,7 @@ const num = (v, d = 0) => (Number.isFinite(+v) ? +v : d)
 const str = (v, d = '') => (v === undefined || v === null ? d : String(v))
 const tagOf = (j) => (j && j.additional && j.additional.song_tag) || (j && j.song_tag) || {}
 const audioOf = (j) => (j && j.additional && j.additional.song_audio) || (j && j.song_audio) || {}
+const ratingOf = (j) => Math.max(0, Math.min(5, num(j && j.additional && j.additional.song_rating && j.additional.song_rating.rating)))
 
 // 不同群晖版本的 duration 可能是秒或毫秒，bitrate 可能是 bps 或 kbps
 const seconds = (v) => { const n = +v; return Number.isFinite(n) && n > 0 ? (n > 10000 ? n / 1000 : n) : 0 }
@@ -23,6 +24,7 @@ export const genreIdOf = (name) => 'gr_' + encodeId(name)
 
 export function mapSong(j) {
   const tag = tagOf(j), audio = audioOf(j)
+  const rating = ratingOf(j)
   const ext = str(j.path).includes('.') ? str(j.path).split('.').pop().toUpperCase() : ''
   const id = str(j.id)
   const artistName = str(tag.artist || tag.album_artist || j.artist, '未知歌手')
@@ -47,6 +49,8 @@ export function mapSong(j) {
     trackNo: num(tag.track ?? tag.track_number),
     discNo: num(tag.disc ?? tag.disc_number),
     genre: str(tag.genre || j.genre),
+    rating,
+    favorite: rating === 5,
   }
 }
 

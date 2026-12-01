@@ -139,6 +139,13 @@ function cached(key, ttl, fn) {
   return p
 }
 
+// ---------- 喜欢（映射到 Audio Station 五星评分） ----------
+function patchSongRating(id, rating) {
+  if (!songsCache) return
+  const song = songsCache.find((s) => s.id === id)
+  if (song) { song.rating = rating; song.favorite = rating === 5 }
+}
+
 // ---------- 公开接口 ----------
 export const api = {
   albums: async (sort = 'name,asc', onPage) => {
@@ -171,6 +178,24 @@ export const api = {
   genreSongs: async (id, name) => {
     const genre = String(id).startsWith('gr_') ? decodeId(String(id).slice(3)) : (name || id)
     return (await allSongs()).filter((s) => s.genre === genre)
+  },
+
+  favorites: async () => (await allSongs()).filter((s) => s.favorite),
+
+  setFavorite: async (id, on) => {
+    const prev = songsCache?.find((s) => s.id === id)?.rating ?? 0
+    const rating = on ? 5 : 0
+    patchSongRating(id, rating)
+    try {
+      await call('SYNO.AudioStation.Song', 'setrating', {
+        version: 3,
+        httpMethod: 'POST',
+        query: { id, rating },
+      })
+    } catch (e) {
+      patchSongRating(id, prev)
+      throw e
+    }
   },
 
   artists: async () => deriveArtists(await allSongs()).sort((a, b) => coll.compare(a.name, b.name)),
