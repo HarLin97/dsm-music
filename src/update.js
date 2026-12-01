@@ -74,6 +74,7 @@ export const useUpdate = create((set, get) => ({
   },
   async install() {
     const r = await window.dsm.updateInstall?.().catch((e) => ({ ok: false, error: e?.message || '无法安装' }))
+    if (r && r.ok === true && r.manual) useUI.getState().showToast('已打开系统安装器，请完成安装后重新启动应用')
     if (r && r.ok === false && r.error) useUI.getState().showToast(r.error)
     return r
   },

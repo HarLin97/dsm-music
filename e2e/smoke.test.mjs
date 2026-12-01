@@ -20,10 +20,36 @@ const userData = mkdtempSync(join(tmpdir(), 'dsm-e2e-'))
 let mock, app, win
 
 // 假的 GitHub Releases / 下载服务器：在线更新测试不访问真实 GitHub。
+// 更新器会按当前运行形态选择产物：Windows 安装版、Linux AppImage / deb、macOS zip。
 const UPDATE_VERSION = '9.9.9'
-const UPDATE_EXE = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(4094, 7)])
-const UPDATE_SHA = createHash('sha256').update(UPDATE_EXE).digest('hex')
-const UPDATE_ASSET_PATH = `/HarLin97/dsm-music/releases/download/v${UPDATE_VERSION}/DSM-Music-Setup-${UPDATE_VERSION}.exe`
+const UPDATE_KIND = process.platform === 'win32'
+  ? 'setup'
+  : process.platform === 'darwin'
+    ? 'zip'
+    : (process.env.APPIMAGE ? 'appimage' : 'deb')
+const UPDATE_ARCH = process.arch === 'arm64' ? 'arm64' : 'x64'
+const UPDATE_ARCH_NAME = UPDATE_KIND === 'appimage'
+  ? (UPDATE_ARCH === 'x64' ? 'x86_64' : 'arm64')
+  : UPDATE_KIND === 'deb'
+    ? (UPDATE_ARCH === 'x64' ? 'amd64' : 'arm64')
+    : UPDATE_ARCH
+const UPDATE_ASSET_NAME = UPDATE_KIND === 'setup'
+  ? `DSM-Music-Setup-${UPDATE_VERSION}.exe`
+  : `DSM-Music-${UPDATE_VERSION}-${UPDATE_ARCH_NAME}.${UPDATE_KIND === 'appimage' ? 'AppImage' : UPDATE_KIND}`
+const UPDATE_INSTALL_LABEL = UPDATE_KIND === 'setup'
+  ? '立即安装并重启'
+  : UPDATE_KIND === 'deb'
+    ? '打开安装包'
+    : '替换并重启'
+const UPDATE_BYTES = UPDATE_KIND === 'setup'
+  ? Buffer.concat([Buffer.from('MZ'), Buffer.alloc(4094, 7)])
+  : UPDATE_KIND === 'deb'
+    ? Buffer.concat([Buffer.from('!<arch>\n'), Buffer.alloc(4090, 7)])
+    : UPDATE_KIND === 'appimage'
+      ? Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01, 0x01, 0x00, 0x41, 0x49, 0x02]), Buffer.alloc(4085, 7)])
+      : Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(4092, 7)])
+const UPDATE_SHA = createHash('sha256').update(UPDATE_BYTES).digest('hex')
+const UPDATE_ASSET_PATH = `/HarLin97/dsm-music/releases/download/v${UPDATE_VERSION}/${UPDATE_ASSET_NAME}`
 let updatePort = 0
 const updateRequests = { api: 0, download: 0 }
 const updateServer = createServer((req, res) => {
@@ -36,8 +62,8 @@ const updateServer = createServer((req, res) => {
       published_at: '2026-11-30T00:00:00Z',
       html_url: `http://127.0.0.1:${updatePort}/release`,
       assets: [{
-        name: `DSM-Music-Setup-${UPDATE_VERSION}.exe`,
-        size: UPDATE_EXE.length,
+        name: UPDATE_ASSET_NAME,
+        size: UPDATE_BYTES.length,
         browser_download_url: `http://127.0.0.1:${updatePort}${UPDATE_ASSET_PATH}`,
         digest: `sha256:${UPDATE_SHA}`,
       }],
@@ -47,8 +73,8 @@ const updateServer = createServer((req, res) => {
   if (req.url === UPDATE_ASSET_PATH) {
     updateRequests.download++
     res.setHeader('content-type', 'application/octet-stream')
-    res.setHeader('content-length', String(UPDATE_EXE.length))
-    res.end(UPDATE_EXE)
+    res.setHeader('content-length', String(UPDATE_BYTES.length))
+    res.end(UPDATE_BYTES)
     return
   }
   if (req.url === '/release') {
@@ -124,7 +150,6 @@ async function launch() {
       DSM_UPDATE_MIRRORS: '',
       DSM_UPDATE_ALLOW_HTTP: '1',
       DSM_UPDATE_AUTOCHECK: '0',
-      DSM_UPDATE_FORCE: '1', // 非 Windows CI 上仍然验证检查/下载流程（不执行安装）
     },
   })
   await app.firstWindow()
@@ -563,8 +588,8 @@ test('在线更新：检查、显示直连地址并下载校验', async () => {
 
   await dialog.getByRole('button', { name: '下载并安装' }).click()
   await dialog.getByText('已下载', { exact: true }).waitFor({ timeout: 15000 })
-  await dialog.getByRole('button', { name: '立即安装并重启' }).waitFor()
-  const file = join(userData, 'updates', `DSM-Music-Setup-${UPDATE_VERSION}.exe`)
+  await dialog.getByRole('button', { name: UPDATE_INSTALL_LABEL }).waitFor()
+  const file = join(userData, 'updates', UPDATE_ASSET_NAME)
   await until(() => existsSync(file), '安装包应下载到 userData/updates')
   assert.equal(updateRequests.api, 1, '应只请求一次更新接口')
   assert.equal(updateRequests.download, 1, '直连成功时不应再请求镜像')

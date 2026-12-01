@@ -4,6 +4,10 @@
 const fs = require('fs')
 const path = require('path')
 const crypto = require('crypto')
+const { execFile } = require('child_process')
+const { promisify } = require('util')
+
+const execFileP = promisify(execFile)
 
 const JSON_TIMEOUT_MS = 9000
 const DOWNLOAD_IDLE_MS = 30000
@@ -263,6 +267,10 @@ function createUpdateHttp({ net, shell, app, userAgent = 'DSM-Music' } = {}) {
     download,
     relaunch,
     copyFile: (src, dest) => fs.promises.copyFile(src, dest),
+    chmod: (file, mode) => fs.promises.chmod(file, mode),
+    // macOS 自带 ditto 能完整保留 .app 内的符号链接与扩展属性；普通 unzip 会破坏包结构。
+    extractZip: (zip, dest) => execFileP('/usr/bin/ditto', ['-x', '-k', zip, dest]),
+    copyDir: (src, dest) => execFileP('/usr/bin/ditto', [src, dest]),
     openPath: (file) => shell.openPath(file),
     showItemInFolder: (file) => shell.showItemInFolder(file),
   }

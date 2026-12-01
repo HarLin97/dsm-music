@@ -261,9 +261,25 @@ function setupTray() {
 }
 
 // ---------- 在线升级 ----------
-// 应用内升级目前只实现 Windows 安装包；Linux / macOS 请到 Releases 手动下载。
-// DSM_UPDATE_FORCE=1 仅用于 e2e/开发时在非 Windows 上验证检查与下载流程。
-const updateSupported = () => process.platform === 'win32' || process.env.DSM_UPDATE_FORCE === '1'
+// Windows（安装版 / 便携版）、Linux（AppImage 原地替换，deb 交给系统安装器）和 macOS（zip 替换 .app）
+// 都支持应用内更新。
+const updateSupported = () => ['win32', 'darwin', 'linux'].includes(process.platform)
+
+// macOS 的 .app 包路径：<bundle>/Contents/MacOS/<exe>。运行在 App Translocation 时路径不可写，
+// updater 会给出提示要求先移动到“应用程序”。
+function macBundlePath() {
+  if (process.platform !== 'darwin') return ''
+  const exe = app.getPath('exe')
+  const bundle = path.dirname(path.dirname(path.dirname(exe)))
+  return bundle.endsWith('.app') ? bundle : ''
+}
+
+// 只有真正从 AppImage 启动时才启用原地替换；避免用户环境里残留的 APPIMAGE 让 deb 版误判。
+function runningAppImage() {
+  if (process.platform !== 'linux') return ''
+  const file = process.env.APPIMAGE || ''
+  try { return file && fs.statSync(file).isFile() ? file : '' } catch { return '' }
+}
 
 // GitHub 加速前缀可用 DSM_UPDATE_MIRRORS 覆盖（逗号分隔），便于测试或临时调整。
 function updateMirrors() {
@@ -288,7 +304,12 @@ function setupUpdater() {
     mirrors: updateMirrors(),
     adapter: http,
     storageDir: path.join(app.getPath('userData'), 'updates'),
+    platform: process.platform,
+    arch: process.arch,
     portableFile: process.env.PORTABLE_EXECUTABLE_FILE || '',
+    appImagePath: runningAppImage(),
+    appBundlePath: macBundlePath(),
+    appExePath: process.platform === 'darwin' ? app.getPath('exe') : '',
     isPackaged: app.isPackaged,
     apiBase: process.env.DSM_UPDATE_API_BASE || undefined,
     pageBase: process.env.DSM_UPDATE_PAGE_BASE || undefined,

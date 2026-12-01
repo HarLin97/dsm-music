@@ -9,6 +9,9 @@ const {
   compareVersions,
   isNewer,
   parseDigest,
+  artifactName,
+  expectedTarget,
+  verifyPackageHead,
   isAllowedDownloadUrl,
   isRepoAssetUrl,
   pageUrlFor,
@@ -65,7 +68,10 @@ function makeAdapter({ json, redirect, download } = {}) {
     fetchJson: vi.fn(json || (async () => { throw new Error('no json') })),
     fetchRedirect: vi.fn(redirect || (async () => { throw new Error('no redirect') })),
     download: vi.fn(download || (async () => { throw new Error('no download') })),
-    copyFile: vi.fn(async () => {}),
+    copyFile: vi.fn(async (src, dest) => fs.promises.copyFile(src, dest)),
+    chmod: vi.fn(async (file, mode) => fs.promises.chmod(file, mode)),
+    extractZip: vi.fn(async () => { throw new Error('no extractZip') }),
+    copyDir: vi.fn(async (src, dest) => fs.cpSync(src, dest, { recursive: true })),
     relaunch: vi.fn(async () => true),
     openPath: vi.fn(async () => ''),
     showItemInFolder: vi.fn(),
@@ -85,6 +91,8 @@ function makeUpdater({ adapter, dir = tmpDir(), currentVersion = '0.2.0', source
     isPackaged: true,
     autoCheck: false,
     sources,
+    platform: 'win32',
+    arch: 'x64',
     onState: (s) => states.push(s),
     onNotify: (n) => notes.push(n),
     onInstall,
@@ -728,5 +736,241 @@ describe('恢复与安装', () => {
     const r = await u.install()
     expect(r.ok).toBe(false)
     expect(r.error).toMatch(/类型|不存在/)
+  })
+})
+
+// ---------- 跨平台 ----------
+const APPIMAGE = Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01, 0x01, 0x00, 0x41, 0x49, 0x02]), Buffer.alloc(2048, 1)])
+const APPIMAGE_OLD = Buffer.concat([Buffer.from([0x7f, 0x45, 0x4c, 0x46, 0x02, 0x01, 0x01, 0x00, 0x41, 0x49, 0x02]), Buffer.alloc(1024, 9)])
+const DEB = Buffer.concat([Buffer.from('!<arch>\n'), Buffer.alloc(2048, 2)])
+const ZIP = Buffer.concat([Buffer.from([0x50, 0x4b, 0x03, 0x04]), Buffer.alloc(2048, 3)])
+
+function platformReleaseRaw({ version = '0.3.0', platform = 'linux', arch = 'x64', kind = 'appimage', bytes = APPIMAGE } = {}) {
+  const name = artifactName(kind, version, platform, arch)
+  const base = `https://github.com/HarLin97/dsm-music/releases/download/v${version}`
+  return {
+    tag_name: `v${version}`,
+    body: 'x',
+    assets: [{
+      name,
+      size: bytes.length,
+      browser_download_url: `${base}/${name}`,
+      digest: `sha256:${sha256(bytes)}`,
+      content_type: 'application/octet-stream',
+    }],
+  }
+}
+
+function seedCrossDownloaded(dir, { platform, arch = 'x64', kind, version = '0.3.0', bytes }) {
+  const release = normalizeRelease(platformReleaseRaw({ platform, arch, kind, bytes, version }), { platform, arch })
+  const asset = release.assets[kind]
+  const file = path.join(dir, asset.name)
+  fs.writeFileSync(file, bytes)
+  fs.writeFileSync(path.join(dir, `pending-${kind}.json`), JSON.stringify({
+    version,
+    filePath: file,
+    asset,
+    release: { version, tag: `v${version}`, notes: '', publishedAt: '' },
+    downloadedAt: 1,
+    digestVerified: true,
+  }))
+  return { release, asset, file }
+}
+
+describe('跨平台产物选择', () => {
+  it('artifactName 与 electron-builder 的 ${arch} 规则一致', () => {
+    expect(artifactName('setup', '0.4.0', 'win32', 'x64')).toBe('DSM-Music-Setup-0.4.0.exe')
+    expect(artifactName('portable', '0.4.0', 'win32', 'x64')).toBe('DSM-Music-Portable-0.4.0.exe')
+    expect(artifactName('appimage', '0.4.0', 'linux', 'x64')).toBe('DSM-Music-0.4.0-x86_64.AppImage')
+    expect(artifactName('appimage', '0.4.0', 'linux', 'arm64')).toBe('DSM-Music-0.4.0-arm64.AppImage')
+    expect(artifactName('deb', '0.4.0', 'linux', 'x64')).toBe('DSM-Music-0.4.0-amd64.deb')
+    expect(artifactName('deb', '0.4.0', 'linux', 'arm64')).toBe('DSM-Music-0.4.0-arm64.deb')
+    expect(artifactName('zip', '0.4.0', 'darwin', 'x64')).toBe('DSM-Music-0.4.0-x64.zip')
+    expect(artifactName('zip', '0.4.0', 'darwin', 'arm64')).toBe('DSM-Music-0.4.0-arm64.zip')
+  })
+
+  it('expectedTarget 按运行形态选择安装包', () => {
+    expect(expectedTarget({ platform: 'win32' })).toBe('setup')
+    expect(expectedTarget({ platform: 'win32', portableFile: 'C:\\x.exe' })).toBe('portable')
+    expect(expectedTarget({ platform: 'linux' })).toBe('deb')
+    expect(expectedTarget({ platform: 'linux', appImagePath: '/tmp/x.AppImage' })).toBe('appimage')
+    expect(expectedTarget({ platform: 'darwin' })).toBe('zip')
+    expect(expectedTarget({ platform: 'freebsd' })).toBeNull()
+  })
+
+  it('verifyPackageHead 识别各平台安装包魔数', () => {
+    expect(verifyPackageHead('setup', EXE)).toBe(true)
+    expect(verifyPackageHead('appimage', APPIMAGE)).toBe(true)
+    expect(verifyPackageHead('deb', DEB)).toBe(true)
+    expect(verifyPackageHead('zip', ZIP)).toBe(true)
+    expect(verifyPackageHead('appimage', EXE)).toBe(false)
+    expect(verifyPackageHead('deb', Buffer.from('MZxxxxxx'))).toBe(false)
+    expect(verifyPackageHead('zip', Buffer.from('<!doctype html>'))).toBe(false)
+  })
+
+  it('Linux 发布按架构选择 AppImage / deb，macOS 选择对应架构的 zip', () => {
+    const version = '0.4.0'
+    const base = `https://github.com/HarLin97/dsm-music/releases/download/v${version}`
+    const names = [
+      'DSM-Music-0.4.0-x86_64.AppImage',
+      'DSM-Music-0.4.0-arm64.AppImage',
+      'DSM-Music-0.4.0-amd64.deb',
+      'DSM-Music-0.4.0-arm64.deb',
+      'DSM-Music-0.4.0-x64.dmg',
+      'DSM-Music-0.4.0-arm64.dmg',
+      'DSM-Music-0.4.0-x64.zip',
+      'DSM-Music-0.4.0-arm64.zip',
+    ]
+    const raw = {
+      tag_name: `v${version}`,
+      body: 'x',
+      assets: names.map((name) => ({ name, size: 10, browser_download_url: `${base}/${name}` })),
+    }
+    const lx = normalizeRelease(raw, { platform: 'linux', arch: 'x64' })
+    expect(lx.assets.appimage.name).toBe('DSM-Music-0.4.0-x86_64.AppImage')
+    expect(lx.assets.deb.name).toBe('DSM-Music-0.4.0-amd64.deb')
+    expect(lx.assets.zip).toBeUndefined()
+
+    const la = normalizeRelease(raw, { platform: 'linux', arch: 'arm64' })
+    expect(la.assets.appimage.name).toBe('DSM-Music-0.4.0-arm64.AppImage')
+    expect(la.assets.deb.name).toBe('DSM-Music-0.4.0-arm64.deb')
+
+    const ma = normalizeRelease(raw, { platform: 'darwin', arch: 'arm64' })
+    expect(ma.assets.zip.name).toBe('DSM-Music-0.4.0-arm64.zip')
+    expect(ma.assets.dmg.name).toBe('DSM-Music-0.4.0-arm64.dmg')
+    expect(ma.assets.appimage).toBeUndefined()
+  })
+
+  it('缺少当前架构时不会误用其它架构的包', () => {
+    const base = 'https://github.com/HarLin97/dsm-music/releases/download/v0.4.0'
+    const raw = {
+      tag_name: 'v0.4.0',
+      body: 'x',
+      assets: [
+        { name: 'DSM-Music-0.4.0-arm64.zip', size: 10, browser_download_url: `${base}/DSM-Music-0.4.0-arm64.zip` },
+        { name: 'DSM-Music-0.4.0-arm64.dmg', size: 10, browser_download_url: `${base}/DSM-Music-0.4.0-arm64.dmg` },
+      ],
+    }
+    expect(normalizeRelease(raw, { platform: 'darwin', arch: 'x64' })).toBeNull()
+  })
+
+  it('发布里没有任何本平台产物时返回 null', () => {
+    const raw = {
+      tag_name: 'v0.4.0',
+      body: 'x',
+      assets: [{ name: 'source.zip', size: 10, browser_download_url: 'https://github.com/HarLin97/dsm-music/releases/download/v0.4.0/source.zip' }],
+    }
+    expect(normalizeRelease(raw, { platform: 'win32' })).toBeNull()
+  })
+})
+
+describe('跨平台下载与安装', () => {
+  it('Linux AppImage 下载后校验 ELF 头', async () => {
+    const dir = tmpDir()
+    const adapter = makeAdapter({
+      json: async () => platformReleaseRaw({ kind: 'appimage', bytes: APPIMAGE }),
+      download: async (url, { file }) => {
+        fs.writeFileSync(file, APPIMAGE)
+        return { size: APPIMAGE.length, sha256: sha256(APPIMAGE) }
+      },
+    })
+    const { u } = makeUpdater({ adapter, dir, platform: 'linux', arch: 'x64', appImagePath: path.join(dir, 'App.AppImage') })
+    await u.check({ manual: true })
+    const s = await u.download()
+    expect(s.status).toBe('downloaded')
+    expect(s.target).toBe('appimage')
+    expect(s.filePath).toBe(path.join(dir, 'DSM-Music-0.3.0-x86_64.AppImage'))
+  })
+
+  it('下载内容不是对应平台安装包时拒绝保存', async () => {
+    const dir = tmpDir()
+    const html = Buffer.concat([Buffer.from('<!doctype html>'), Buffer.alloc(APPIMAGE.length - 15, 1)])
+    const adapter = makeAdapter({
+      json: async () => platformReleaseRaw({ kind: 'appimage', bytes: html }),
+      download: async (url, { file }) => {
+        fs.writeFileSync(file, html)
+        return { size: html.length, sha256: sha256(html) }
+      },
+    })
+    const { u } = makeUpdater({ adapter, dir, platform: 'linux', arch: 'x64', appImagePath: path.join(dir, 'App.AppImage') })
+    await u.check({ manual: true })
+    const s = await u.download()
+    expect(s.status).toBe('error')
+    expect(s.error).toContain('AppImage')
+    expect(fs.existsSync(path.join(dir, 'DSM-Music-0.3.0-x86_64.AppImage'))).toBe(false)
+  })
+
+  it('AppImage 原地替换为下载的新文件并重启', async () => {
+    const root = tmpDir()
+    const updates = path.join(root, 'updates')
+    const apps = path.join(root, 'apps')
+    fs.mkdirSync(updates, { recursive: true })
+    fs.mkdirSync(apps, { recursive: true })
+    const current = path.join(apps, 'App.AppImage')
+    fs.writeFileSync(current, APPIMAGE_OLD)
+    const { file } = seedCrossDownloaded(updates, { platform: 'linux', kind: 'appimage', bytes: APPIMAGE })
+    const adapter = makeAdapter()
+    const { u, onInstall } = makeUpdater({
+      adapter,
+      dir: updates,
+      platform: 'linux',
+      arch: 'x64',
+      appImagePath: current,
+    })
+    const r = await u.install()
+    expect(r.ok).toBe(true)
+    expect(r.target).toBe('appimage')
+    expect(fs.readFileSync(current)).toEqual(APPIMAGE)
+    expect(adapter.chmod).toHaveBeenCalled()
+    expect(adapter.relaunch).toHaveBeenCalledWith(current, ['--updated'])
+    await until(() => onInstall.mock.calls.length > 0)
+    expect(fs.existsSync(file)).toBe(true)
+  })
+
+  it('Linux deb 交给系统安装器，应用不退出', async () => {
+    const root = tmpDir()
+    const updates = path.join(root, 'updates')
+    fs.mkdirSync(updates, { recursive: true })
+    const { file } = seedCrossDownloaded(updates, { platform: 'linux', kind: 'deb', bytes: DEB })
+    const adapter = makeAdapter()
+    const { u, onInstall } = makeUpdater({ adapter, dir: updates, platform: 'linux', arch: 'x64' })
+    const r = await u.install()
+    expect(r).toMatchObject({ ok: true, target: 'deb', manual: true })
+    expect(adapter.openPath).toHaveBeenCalledWith(file)
+    expect(adapter.relaunch).not.toHaveBeenCalled()
+    expect(u.state().status).toBe('downloaded')
+    expect(onInstall).not.toHaveBeenCalled()
+  })
+
+  it('macOS zip 解压后替换 .app 并重启新版本', async () => {
+    const root = tmpDir()
+    const updates = path.join(root, 'updates')
+    fs.mkdirSync(updates, { recursive: true })
+    const bundle = path.join(root, 'App.app')
+    const exe = path.join(bundle, 'Contents', 'MacOS', 'App')
+    fs.mkdirSync(path.dirname(exe), { recursive: true })
+    fs.writeFileSync(exe, 'old')
+    seedCrossDownloaded(updates, { platform: 'darwin', kind: 'zip', bytes: ZIP })
+    const adapter = makeAdapter()
+    adapter.extractZip.mockImplementation(async (zip, dest) => {
+      const dir = path.join(dest, 'App.app', 'Contents', 'MacOS')
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'App'), 'new')
+    })
+    const { u, onInstall } = makeUpdater({
+      adapter,
+      dir: updates,
+      platform: 'darwin',
+      arch: 'x64',
+      appBundlePath: bundle,
+      appExePath: exe,
+    })
+    const r = await u.install()
+    expect(r.ok).toBe(true)
+    expect(r.target).toBe('zip')
+    expect(fs.readFileSync(exe, 'utf8')).toBe('new')
+    expect(fs.existsSync(`${bundle}.old`)).toBe(false)
+    expect(adapter.relaunch).toHaveBeenCalledWith(exe, ['--updated'])
+    await until(() => onInstall.mock.calls.length > 0)
   })
 })

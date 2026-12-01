@@ -16,6 +16,32 @@ const dateText = (s) => {
   const d = new Date(s)
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('zh-CN')
 }
+// 不同平台的安装形态：Windows 安装版/便携版、Linux AppImage/deb、macOS zip。
+const targetTag = (target) => {
+  if (target === 'portable') return '便携版'
+  if (target === 'appimage') return 'AppImage'
+  if (target === 'deb') return 'deb'
+  if (target === 'zip') return 'macOS'
+  return ''
+}
+const installLabel = (target) => {
+  if (target === 'portable') return '运行新版本'
+  if (target === 'setup') return '立即安装并重启'
+  if (target === 'deb') return '打开安装包'
+  return '替换并重启'
+}
+const downloadedHint = (target) => {
+  if (target === 'portable') return '便携版：安装完成后会启动新版本'
+  if (target === 'deb') return 'deb 安装包已下载，将打开系统安装器完成安装'
+  if (target === 'appimage') return '安装后会替换当前 AppImage 并重启'
+  if (target === 'zip') return '安装后会替换当前应用并重启'
+  return '安装包已下载，可以立即安装并重启'
+}
+const installingHint = (target) => {
+  if (target === 'appimage' || target === 'zip') return '正在替换应用，界面即将重启…'
+  if (target === 'deb') return '正在打开系统安装器…'
+  return '正在启动安装程序，应用即将退出…'
+}
 const openExternal = (url) => { if (url) window.dsm.openExternal?.(url) }
 const copyText = async (text) => {
   await window.dsm.copyText?.(text)
@@ -36,11 +62,12 @@ export function UpdateBanner() {
   if (dismissed === state.latestVersion && !['downloading', 'installing'].includes(state.status)) return null
 
   const p = state.download
+  const target = state.target || (state.portable ? 'portable' : 'setup')
   const sub = {
     available: [fmtBytes(state.asset?.size), '直连不可用时会自动尝试国内镜像'].filter(Boolean).join(' · '),
     downloading: [p?.source ? `来源：${p.source}` : '', fmtSpeed(p?.speed)].filter(Boolean).join(' · '),
-    downloaded: state.portable ? '便携版：安装完成后会启动新版本' : '安装包已下载，可以立即安装并重启',
-    installing: '应用即将退出并重新启动',
+    downloaded: downloadedHint(target),
+    installing: installingHint(target),
   }[state.status]
 
   return (
@@ -60,7 +87,7 @@ export function UpdateBanner() {
       </div>
       {state.status === 'available' && <button className="btn btn-accent" onClick={download}>下载并安装</button>}
       {state.status === 'downloading' && <button className="btn" onClick={cancel}>取消下载</button>}
-      {state.status === 'downloaded' && <button className="btn btn-accent" onClick={install}>{state.portable ? '运行新版本' : '立即安装'}</button>}
+      {state.status === 'downloaded' && <button className="btn btn-accent" onClick={install}>{installLabel(target)}</button>}
       {state.status !== 'installing' && <button className="btn" onClick={showDialog}>详情</button>}
       {state.status !== 'installing' && ['available', 'downloaded'].includes(state.status) && (
         <button className="icon-btn" aria-label="稍后提醒" title="稍后提醒" onClick={dismiss}><Icon.Close size={15} /></button>
@@ -95,6 +122,7 @@ export function UpdateDialog() {
   const showFolder = useUpdate((s) => s.showFolder)
   const dialogRef = useRef(null)
   const lastFocus = useRef(null)
+  const target = state?.target || (state?.portable ? 'portable' : 'setup')
 
   useEffect(() => {
     if (open) useUpdate.getState().loadLinks()
@@ -173,7 +201,7 @@ export function UpdateDialog() {
               {published ? ` · ${published}` : ''}
             </div>
           </div>
-          {state?.portable && <span className="update-tag">便携版</span>}
+          {targetTag(target) && <span className="update-tag">{targetTag(target)}</span>}
         </div>
 
         <div className="update-body">
@@ -219,8 +247,12 @@ export function UpdateDialog() {
             </div>
           )}
 
+          {status === 'downloaded' && target === 'deb' && (
+            <div className="update-hint">deb 安装需要管理员权限，会打开系统安装器；完成安装后重新打开应用即可。</div>
+          )}
+
           {status === 'installing' && (
-            <div className="update-checking"><Spinner size={20} /><span>正在启动安装程序，应用即将退出…</span></div>
+            <div className="update-checking"><Spinner size={20} /><span>{installingHint(target)}</span></div>
           )}
         </div>
 
@@ -230,8 +262,12 @@ export function UpdateDialog() {
           {status === 'downloading' && <button className="btn" onClick={cancel}>取消下载</button>}
           {status === 'downloaded' && (
             <>
-              <button className="btn" onClick={state.portable ? showFolder : openFile}>{state.portable ? '打开所在文件夹' : '打开安装包'}</button>
-              <button className="btn btn-accent" onClick={install}>{state.portable ? '运行新版本' : '立即安装并重启'}</button>
+              {target !== 'deb' && (
+                <button className="btn" onClick={target === 'setup' ? openFile : showFolder}>
+                  {target === 'setup' ? '打开安装包' : '打开所在文件夹'}
+                </button>
+              )}
+              <button className="btn btn-accent" onClick={install}>{installLabel(target)}</button>
             </>
           )}
           {status === 'error' && !busyChecking && (
