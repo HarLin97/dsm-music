@@ -20,6 +20,7 @@ const PORT = String(15000 + Math.floor(Math.random() * 5000))
 const SERVER = `127.0.0.1:${PORT}`
 const userData = mkdtempSync(join(tmpdir(), 'dsm-e2e-'))
 let mock, app, win
+let playedTitle = ''
 
 // 假的 GitHub Releases / 下载服务器：在线更新测试不访问真实 GitHub。
 // 更新器会按当前运行形态选择产物：Windows 安装版、Linux AppImage / deb、macOS zip。
@@ -228,23 +229,38 @@ test('群晖账号登录（OTP + 记住设备）', async () => {
   await win.getByText('最近添加').first().waitFor()
 })
 
-test('不再提供收藏/最近播放/歌单编辑入口', async () => {
+test('侧栏提供最近播放入口', async () => {
   const nav = win.getByRole('navigation', { name: '主导航' })
-  assert.equal(await nav.getByRole('link', { name: '喜欢的歌曲' }).count(), 0)
-  assert.equal(await nav.getByRole('link', { name: '最近播放' }).count(), 0)
-  assert.equal(await win.getByRole('button', { name: /喜欢/ }).count(), 0)
+  assert.equal(await nav.getByRole('link', { name: '最近播放' }).count(), 1)
 })
 
 test('浏览歌曲并播放', async () => {
   await win.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '歌曲', exact: true }).click()
   await win.getByRole('heading', { name: '歌曲' }).waitFor()
   const first = win.getByRole('row').nth(1)
-  const title = await first.locator('.t1').innerText()
+  playedTitle = await first.locator('.t1').innerText()
+  const title = playedTitle
   await first.dblclick()
   const bar = win.getByRole('contentinfo', { name: '播放器' })
   await bar.locator('.pb-title').getByText(title, { exact: true }).waitFor()
   await bar.getByRole('button', { name: '暂停', exact: true }).waitFor()
   await win.waitForFunction(() => !document.title.startsWith('⏸') && document.title !== '群晖音乐')
+})
+
+test('最近播放：记录刚播放的歌曲，可移除', async () => {
+  const nav = win.getByRole('navigation', { name: '主导航' })
+  await nav.getByRole('link', { name: '最近播放', exact: true }).click()
+  await win.getByRole('heading', { name: '最近播放' }).waitFor()
+
+  const row = win.locator('.songlist .song-row:not(.song-head)').first()
+  await row.waitFor()
+  assert.equal(await row.locator('.t1').innerText(), playedTitle)
+
+  await row.hover()
+  await row.click({ button: 'right' })
+  await win.getByRole('menuitem', { name: '从最近播放中移除' }).click()
+  await win.locator('.songlist .t1').getByText(playedTitle, { exact: true }).waitFor({ state: 'detached' })
+  await win.getByText('还没有最近播放').waitFor()
 })
 
 test('歌词面板显示同步歌词', async () => {
