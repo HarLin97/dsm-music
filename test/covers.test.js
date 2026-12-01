@@ -34,17 +34,21 @@ describe('封面错误分类', () => {
   })
 
   it('401 重登成功后立即重试并显示', async () => {
+    vi.useFakeTimers()
     let first = true
     const relogin = vi.fn(() => Promise.resolve({ ok: true }))
     vi.stubGlobal('window', { dsm: { relogin } })
-    vi.stubGlobal('fetch', () => {
+    const f = vi.fn(() => {
       if (first) {
         first = false
         return Promise.resolve(new Response('{"success":false,"error":{"code":119}}', { status: 401, headers: { 'content-type': 'application/json' } }))
       }
       return Promise.resolve(new Response(new Blob(['img'], { type: 'image/png' }), { status: 200, headers: { 'content-type': 'image/png' } }))
     })
+    vi.stubGlobal('fetch', f)
     const a = mod.acquireCover('reauth-ok', 160)
+    await vi.advanceTimersByTimeAsync(0) // 只排空微任务，不推进 700ms 的循环重试
+    expect(f).toHaveBeenCalledTimes(2)   // 去掉立即重试后这里会是 1
     expect(await a.promise).toMatch(/^blob:/)
     expect(relogin).toHaveBeenCalledTimes(1)
     a.release()
