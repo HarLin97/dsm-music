@@ -26,6 +26,63 @@ describe('createDsmClient', () => {
     await expect(client.login('http://nas', { account: 'demo', password: 'demo' })).resolves.toEqual({ ok: false, code: 406 })
   })
 
+  it('login 支持 QuickConnect 的 entry.cgi 与中继 Cookie', async () => {
+    const fetchImpl = vi.fn(async () => response({ success: true, data: { sid: 's1' } }))
+    const client = createDsmClient({ fetchImpl })
+    const r = await client.login('https://mynas.us.quickconnect.to', { account: 'demo', password: 'demo' }, {
+      path: 'entry.cgi',
+      headers: { Cookie: 'relay=1', Origin: 'https://mynas.us.quickconnect.to' },
+    })
+    expect(r.ok).toBe(true)
+    const [url, opts] = fetchImpl.mock.calls[0]
+    expect(url).toContain('/webapi/entry.cgi')
+    expect(url).toContain('api=SYNO.API.Auth')
+    expect(opts.headers.Cookie).toBe('relay=1')
+    expect(opts.headers.Origin).toBe('https://mynas.us.quickconnect.to')
+  })
+
+  it('queryInfo 支持 entry.cgi 与额外头', async () => {
+    let seen
+    const client = createDsmClient({
+      fetchImpl: async (url, opts) => { seen = { url, opts }; return response({ success: true, data: {} }) },
+    })
+    await client.queryInfo('https://mynas.us.quickconnect.to', { path: 'entry.cgi', headers: { Cookie: 'relay=1' } })
+    expect(seen.url).toContain('/webapi/entry.cgi')
+    expect(seen.opts.headers.Cookie).toBe('relay=1')
+  })
+
+  it('call 的额外 Cookie 覆盖默认 sid Cookie', async () => {
+    let seen
+    const client = createDsmClient({
+      fetchImpl: async (url, opts) => { seen = { url, opts }; return response({ success: true, data: {} }) },
+    })
+    await client.call('https://mynas.us.quickconnect.to', {
+      api: 'SYNO.AudioStation.Song',
+      method: 'list',
+      sid: 's1',
+      synotoken: 't1',
+      headers: { Cookie: 'relay=1; id=s1' },
+    })
+    expect(seen.opts.headers.Cookie).toBe('relay=1; id=s1')
+    expect(seen.opts.headers['X-SYNO-TOKEN']).toBe('t1')
+  })
+
+  it('QuickConnect 调用不手动带 Cookie（交给会话 jar）', async () => {
+    let seen
+    const client = createDsmClient({
+      fetchImpl: async (url, opts) => { seen = { url, opts }; return response({ success: true, data: {} }) },
+    })
+    await client.call('https://mynas.us.quickconnect.to', {
+      api: 'SYNO.AudioStation.Song',
+      method: 'list',
+      sid: 's1',
+      synotoken: 't1',
+      withCookie: false,
+      headers: { 'X-SYNO-TOKEN': 't1' },
+    })
+    expect(seen.opts.headers).toEqual({ 'X-SYNO-TOKEN': 't1' })
+  })
+
   it('login 非 JSON 500 返回状态码', async () => {
     const client = createDsmClient({ fetchImpl: async () => ({ status: 500, text: async () => 'oops' }) })
     await expect(client.login('http://nas', { account: 'demo', password: 'demo' })).resolves.toEqual({ ok: false, code: 500 })

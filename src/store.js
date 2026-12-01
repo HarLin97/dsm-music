@@ -217,6 +217,7 @@ export const useAuth = create((set, get) => ({
       if (r.ok) {
         if (setCoverScope(r.server)) clearCoverColors()
         set({ status: 'in', account: r.account, server: r.server })
+        if (r.offline && r.error) useUI.getState().showToast(r.error)
         useUI.getState().loadPlaylists()
       } else set({ status: 'out' })
     } catch {

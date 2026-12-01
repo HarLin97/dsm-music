@@ -52,6 +52,7 @@
 - **悬浮球**：桌面迷你播放器，显示封面、歌名、当前歌词行，支持播放控制、滚轮调音量、自由拖动与位置记忆。
 - **系统托盘**：关闭窗口后停留在托盘，音乐继续播放。
 - **登录**：群晖账号密码 + 两步验证码；可记住设备，下次免验证码。
+- **连接**：支持 NAS 地址、HTTPS 域名与群晖 QuickConnect ID（全球 `quickconnect.to` / 中国区 `quickconnect.cn`）；QuickConnect 通过 Synology 中继，无需端口映射或 DDNS。
 - **安全**：凭证经 Windows DPAPI（`safeStorage`）加密保存；`sid`/`SynoToken` 只在主进程；生产构建带 CSP；兼容 NAS 自签名证书（只对填写的 NAS 地址放行）。
 - **封面缓存**：本地磁盘缓存，默认上限 400 MB；屏幕内封面优先，同时访问 NAS 的封面请求不超过 3 个。
 - **稳定性**：页面出错只影响内容区；渲染进程崩溃后自动重新载入。
@@ -195,7 +196,7 @@ e2e/                  端到端测试
 
 歌单写操作使用 `SYNO.AudioStation.Playlist` 的 `create` / `rename` / `delete` / `updatesongs`。如果账号没有 `playlist_edit` 权限，创建或编辑会失败；请在 Audio Station 的用户权限中开启。歌曲标签编辑使用 Audio Station 内部的 `tag_editor.cgi`（TagLib 写文件），需要 `tag_edit` 权限，并会直接覆盖原文件的标签。歌词兜底 LRCLIB 是可选的外部服务，不需要 API Key。
 
-不支持 QuickConnect 中转，请填写 IP 或 DDNS 地址。
+应用内的登录页支持 QuickConnect（全球 `quickconnect.to` 与中国区 `quickconnect.cn`）；`npm run probe` 命令行工具仍只接受直连地址，联调 QuickConnect 请在应用登录页输入 QuickConnect ID。
 
 ## 许可
 
