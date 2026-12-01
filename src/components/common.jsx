@@ -44,7 +44,12 @@ export function HeartIcon({ on, size = 16 }) {
   const [pop, setPop] = useState(false)
   useEffect(() => {
     let t
-    if (on && !prev.current) { setPop(true); t = setTimeout(() => setPop(false), 700) }
+    if (on && !prev.current) {
+      setPop(true)
+      t = setTimeout(() => setPop(false), 700)
+    } else if (!on) {
+      setPop(false)
+    }
     prev.current = on
     return () => clearTimeout(t)
   }, [on])
