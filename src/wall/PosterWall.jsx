@@ -325,7 +325,14 @@ export default function PosterWall() {
     if (scrollRef.current) scrollRef.current.scrollTop = 0
   }, [rebuild])
 
-  const onPlay = useCallback((album) => { playAlbum(album.id) }, [])
+  const onPlay = useCallback((album) => {
+    const p = usePlayer.getState()
+    const at = p.queue.findIndex((s) => s.albumId === album.id)
+    // 专辑已在当前歌单里：跳到它在队列中的位置，保留队列和底部的随机/循环设置
+    if (at >= 0) return p.playIndex(at)
+    // 不在当前歌单里：把这张专辑作为新队列播放，仍沿用底部当前的随机/循环设置
+    playAlbum(album.id)
+  }, [])
   const onMenu = useCallback((e, album) => { openAlbumMenu(e, album, navigate) }, [navigate])
 
   return (

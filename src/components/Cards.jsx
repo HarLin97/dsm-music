@@ -5,11 +5,12 @@ import { usePlayer, useUI } from '../store'
 import { Cover } from './common'
 import * as Icon from '../icons'
 
-export async function playAlbum(id, shuffle = false) {
+export async function playAlbum(id, shuffle) {
   try {
     const songs = await api.albumSongs(id)
     if (!songs.length) return useUI.getState().showToast('这张专辑没有歌曲')
-    usePlayer.getState().play(songs, 0, { shuffle })
+    // 未显式指定随机时交给播放器沿用底部栏当前的随机设置；“随机播放”才强制打乱
+    usePlayer.getState().play(songs, 0, shuffle === undefined ? {} : { shuffle })
   } catch (e) {
     useUI.getState().showToast('播放失败：' + e.message)
   }
