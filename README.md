@@ -19,6 +19,10 @@
   <img src="docs/screenshots/player.jpg" alt="全屏播放页：同步歌词与当前行的卡拉 OK 进度" width="100%">
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/poster-wall.jpg" alt="海报墙：全窗专辑封面拼贴、缓慢自动滚动与悬浮播放栏" width="100%">
+</p>
+
 | 资料库 | 专辑与播放 |
 | :---: | :---: |
 | ![资料库主页](docs/screenshots/home.jpg) | ![专辑详情](docs/screenshots/album.jpg) |
