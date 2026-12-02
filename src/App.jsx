@@ -178,7 +178,7 @@ function Main() {
             <Route path="/genres" element={<Genres />} />
             <Route path="/genre/:id" element={<GenreDetail />} />
             <Route path="/playlists" element={<Playlists />} />
-            <Route path="/wall" element={<PosterWall />} />
+            <Route path="/wall" element={<PosterWall key={location.search} />} />
             <Route path="/album/:id" element={<AlbumDetail key={location.pathname} />} />
             <Route path="/artist/:id" element={<ArtistDetail key={location.pathname} />} />
             <Route path="/playlist/:id" element={<PlaylistDetail />} />

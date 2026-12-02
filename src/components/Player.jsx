@@ -174,6 +174,8 @@ export function PlayerBar() {
   const onWall = location.pathname === '/wall'
   const toggleWall = () => {
     if (!onWall) return navigate('/wall')
+    const playlistId = new URLSearchParams(location.search).get('playlist')
+    if (playlistId) return navigate(`/playlist/${encodeURIComponent(playlistId)}`)
     const idx = window.history.state?.idx ?? 0
     if (idx > 0) navigate(-1)
     else navigate('/')

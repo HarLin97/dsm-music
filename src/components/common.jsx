@@ -13,7 +13,7 @@ export const SONG_DRAG_TYPE = 'application/x-fnmusic-songs'
 
 // ---------- 封面（加载、排队与缓存见 src/covers.js） ----------
 // size：显示尺寸（px，用于布局）；px：向服务器请求的图片尺寸（160 / 600 / 1024），列表小图用 160 可大幅减少流量
-export function Cover({ coverId, size, px = 600, round, className = '', alt = '', icon = 'note', prio = false }) {
+export function Cover({ coverId, size, px = 600, round, className = '', alt = '', icon = 'note', prio = false, skeleton = true }) {
   const ref = useRef(null)
   const { status, url, placeholder } = useCover(ref, coverId, px, prio)
   const [shown, setShown] = useState(false)
@@ -34,7 +34,7 @@ export function Cover({ coverId, size, px = 600, round, className = '', alt = ''
           <Fallback />
         </div>
       )}
-      {!failed && !shown && !placeholder && <div className="cover-skeleton" />}
+      {!failed && !shown && !placeholder && skeleton && <div className="cover-skeleton" />}
       {placeholder && <img src={placeholder} alt="" decoding="async" draggable={false} className="ph" />}
       {url && (
         <img ref={imgRef} src={url} alt={alt} decoding="async" draggable={false} className={shown ? 'loaded' : ''} onLoad={() => setShown(true)} />

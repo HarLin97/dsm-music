@@ -15,7 +15,7 @@ const idSuffix = (id) => {
   return m ? +m[1] : 0
 }
 
-function buildData(showcase) {
+function buildData(showcase, playlistSongCount = 0) {
   const artistNames = showcase
     ? ['北岸', '白昼航线', '苏木', '鲸落', '南风知意', '纸月亮']
     : ['周杰伦', '林俊杰', '陈奕迅', '邓紫棋', '五月天', '李荣浩']
@@ -65,11 +65,48 @@ function buildData(showcase) {
     }
     ar.song_count = tracks.filter((t) => t.artist_id === ar.id).length
   })
+  const wallSongIds = []
+  if (playlistSongCount > 0) {
+    const artist = { id: 'artist_wall', name: '海报墙测试艺人', cover: 'artist_wall', album_count: 1, song_count: playlistSongCount + 4 }
+    const album = { id: 'album_wall', name: '海报墙测试专辑', artist: artist.name, artist_id: artist.id, year: 2026, cover: 'album_wall', song_count: playlistSongCount + 4 }
+    artists.push(artist)
+    albums.push(album)
+    for (let i = 0; i < playlistSongCount + 4; i++) {
+      const id = i === 0 ? 'wall_missing_0' : `wall_${i}`
+      const title = `海报墙歌曲 ${String(i + 1).padStart(3, '0')}`
+      tracks.push({
+        id,
+        title,
+        path: `/music/${artist.name}/${album.name}/${i + 1} ${title}.flac`,
+        album: album.name,
+        album_id: album.id,
+        artist: artist.name,
+        artist_id: artist.id,
+        genre: GENRES[i % GENRES.length],
+        year: album.year,
+        track: i + 1,
+        disc: 1,
+        duration: 180,
+        codec: i % 2 ? 'mp3' : 'flac',
+        bitrate: i % 2 ? 320 : 920,
+        frequency: i % 2 ? 44100 : 96000,
+        rating: 0,
+      })
+      if (i < playlistSongCount) wallSongIds.push(id)
+    }
+  }
   const genres = GENRES.map((name, i) => ({ id: `genre_${i}`, name, song_count: tracks.filter((t) => t.genre === name).length }))
-  const playlists = [
-    { id: 'playlist_1', name: showcase ? '周末的清晨' : '通勤路上', song_ids: tracks.slice(0, 12).map((t) => t.id), library: 'shared' },
-    { id: 'playlist_2', name: showcase ? '深夜的公路' : '深夜单曲循环', song_ids: tracks.slice(30, 40).map((t) => t.id), library: 'shared' },
-  ]
+  const playlists = playlistSongCount > 0
+    ? [
+        { id: 'playlist_1', name: '长列表海报墙', song_ids: wallSongIds, library: 'shared' },
+        { id: 'playlist_fallback', name: '无封面海报墙', song_ids: [wallSongIds[0], wallSongIds[1], wallSongIds[2]], library: 'shared' },
+        { id: 'playlist_repeat', name: '重复歌曲海报墙', song_ids: [wallSongIds[1], wallSongIds[2], wallSongIds[1], wallSongIds[500]], library: 'shared' },
+        { id: 'playlist_empty', name: '空海报墙', song_ids: [], library: 'shared' },
+      ]
+    : [
+        { id: 'playlist_1', name: showcase ? '周末的清晨' : '通勤路上', song_ids: tracks.slice(0, 12).map((t) => t.id), library: 'shared' },
+        { id: 'playlist_2', name: showcase ? '深夜的公路' : '深夜单曲循环', song_ids: tracks.slice(30, 40).map((t) => t.id), library: 'shared' },
+      ]
   return { artists, albums, tracks, genres, playlists }
 }
 
@@ -107,8 +144,9 @@ function wav(track) {
   return buf
 }
 
-function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = false } = {}) {
-  const data = buildData(showcase)
+function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = false, playlistSongCount = 0, favoriteFailureIds = [] } = {}) {
+  const data = buildData(showcase, Math.max(0, Number(playlistSongCount) || 0))
+  const favoriteFailures = new Set(favoriteFailureIds)
   const sessions = new Set()
   const devices = new Set()
   const coverLog = []
@@ -280,6 +318,10 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = fa
     if (api === 'SYNO.AudioStation.Cover') {
       const id = q.get('id') || ''
       coverLog.push(`${method}:${id}@${q.get('size') || ''}`)
+      if (id === 'wall_missing_0') {
+        res.writeHead(404, { 'cache-control': 'no-store' })
+        return res.end()
+      }
       res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' })
       return res.end(cover(id, showcase))
     }
@@ -323,6 +365,7 @@ function createMockServer({ requireOtp = false, otp = DEFAULT_OTP, showcase = fa
       if (method === 'setrating') {
         const t = data.tracks.find((x) => x.id === q.get('id'))
         if (!t) return json(res, fail(404))
+        if (favoriteFailures.has(t.id)) return json(res, { success: false, error: { code: 599, msg: 'forced favorite failure' } })
         t.rating = Math.max(0, Math.min(5, +q.get('rating') || 0))
         return json(res, ok({}))
       }
@@ -422,6 +465,7 @@ if (require.main === module) {
   const singleton = createMockServer({
     requireOtp: process.env.MOCK_REQUIRE_OTP === '1',
     showcase: process.env.MOCK_SHOWCASE === '1',
+    playlistSongCount: +(process.env.MOCK_PLAYLIST_SONGS || 0),
   })
   singleton.start(DEFAULT_PORT).then(() => {
     console.log(`群晖音乐 mock 服务已启动  http://127.0.0.1:${DEFAULT_PORT}   账号 demo / 密码 demo${process.env.MOCK_REQUIRE_OTP === '1' ? ' / OTP 123456' : ''}`)

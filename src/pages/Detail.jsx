@@ -190,6 +190,15 @@ export function PlaylistDetail() {
           <div className="detail-meta">{songs ? `${songs.length} 首歌曲${songs.length ? ` · ${fmtTotal(totalSec(songs))}` : ''}` : ' '}</div>
           <div className="detail-actions">
             <PlayButtons songs={songs} />
+            <button
+              className="btn btn-accent-soft"
+              disabled={!songs?.length}
+              title={songs?.length ? `以海报墙查看“${pl?.name || '播放列表'}”` : songs ? '播放列表为空' : '歌曲加载中'}
+              aria-label="海报墙"
+              onClick={() => navigate(`/wall?playlist=${encodeURIComponent(id)}`)}
+            >
+              <Icon.Wall size={16} /> 海报墙
+            </button>
             {pl && (
               <button
                 className="icon-btn round-more"

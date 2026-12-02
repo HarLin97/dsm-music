@@ -404,6 +404,7 @@ test('海报墙：拼贴、自动滚动与播放', async (t) => {
   const wall = win.locator('.poster-wall')
   await wall.waitFor()
   await win.locator('.wall-tile').first().waitFor()
+  assert.equal(await win.locator('.wall-scroll .cover-skeleton').count(), 0, '墙面离屏封面不应渲染动画骨架')
   assert.equal(await win.locator('.sidebar').isVisible(), false, '海报墙应隐藏侧栏')
 
   // 顶部工具条与底部播放栏静止后一起隐藏，移动鼠标后恢复

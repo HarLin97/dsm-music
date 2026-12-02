@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { api } from '../api'
 import { usePlayer, useUI } from '../store'
 import { shuffled } from '../lib'
 import { useUpdate } from '../update'
 import { reduced } from '../motion'
 import { openAlbumMenu, playAlbum } from '../components/Cards'
-import { Spinner } from '../components/common'
+import { Spinner, useSongMenu } from '../components/common'
 import { WALL_GAP, WALL_ROWS, tileGrid, wallBandHeight, wallCell, wallColumns } from './layout'
+import { albumWallItems, applyFavoriteChanges, songWallItems } from './items'
+import { nextScrollTarget, rebaseResidual, residualForTarget } from './scroll'
 import WallTile from './WallTile'
 import * as Icon from '../icons'
 
-const SPEED = 20 // px/s
 const PAD_MIN = 10
 const PAD_MAX = 24
 const padOf = (width) => Math.min(PAD_MAX, Math.max(PAD_MIN, width * 0.015))
@@ -20,6 +21,12 @@ const minBands = (viewH, bh) => Math.ceil(viewH / bh) + 3
 
 export default function PosterWall() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
+  const playlistId = searchParams.get('playlist') || ''
+  const songWall = !!playlistId
+  const songMenu = useSongMenu()
+  const songMenuRef = useRef(songMenu)
+  songMenuRef.current = songMenu
   const rootRef = useRef(null)
   const bandsElRef = useRef(null)
   const scrollRef = useRef(null)
@@ -28,8 +35,11 @@ export default function PosterWall() {
   const cursorRef = useRef(0)
   const seedRef = useRef((Math.random() * 0xffffffff) >>> 0)
   const seqRef = useRef(0)
+  const loadSeqRef = useRef(0)
   const [status, setStatus] = useState('loading') // loading | ready | empty | error
   const [error, setError] = useState(null)
+  const [sourceName, setSourceName] = useState('')
+  const [sourceCount, setSourceCount] = useState(0)
   const [size, setSize] = useState({ width: 0, columns: 0, cell: 0, pad: PAD_MAX })
   const sizeRef = useRef(size)
   const [bands, setBands] = useState([])
@@ -39,8 +49,9 @@ export default function PosterWall() {
   bandsRef.current = bands
   const pendingEdgeRef = useRef(false)
   const colsRef = useRef(0)
-  const restoreRef = useRef(0)
-  const adjustRef = useRef(0)
+  const residualRef = useRef(0)
+  const scrollRebaseRef = useRef(null)
+  const restoreRef = useRef(null)
   const holdRef = useRef(0)
   const chromeRef = useRef(false)
   const focusRef = useRef(false)
@@ -50,9 +61,20 @@ export default function PosterWall() {
   const auto = wallAuto ?? !reduced()
   void motionMode // 订阅动效设置：切换后重新计算 auto
   const currentAlbumId = usePlayer((s) => s.queue[s.index]?.albumId || '')
+  const currentSongId = usePlayer((s) => s.queue[s.index]?.id || '')
 
-  // 取下一批专辑；池用完重新洗牌，接缝处避免连续重复
-  const takeAlbums = useCallback((n) => {
+  const applyBandTransforms = useCallback((residual = residualRef.current) => {
+    const bandsEl = bandsElRef.current
+    if (!bandsEl) return
+    const offset = Math.abs(residual) < 1e-6 ? 0 : residual
+    const transform = `translate3d(0, ${-offset}px, 0)`
+    for (const band of bandsEl.children) {
+      if (band.style.transform !== transform) band.style.transform = transform
+    }
+  }, [])
+
+  // 取下一批海报项；池用完重新洗牌，接缝处避免连续重复
+  const takeItems = useCallback((n) => {
     const out = []
     while (out.length < n) {
       if (cursorRef.current >= poolRef.current.length) {
@@ -70,18 +92,19 @@ export default function PosterWall() {
   const createBand = useCallback((columns) => {
     const seed = (seedRef.current + seqRef.current * 2654435761) >>> 0
     const tiles = tileGrid({ columns, rows: WALL_ROWS, seed })
-    const albums = takeAlbums(tiles.length)
+    const items = takeItems(tiles.length)
     const id = seqRef.current++
-    return { id, columns, tiles: tiles.map((t, i) => ({ ...t, album: albums[i] })) }
-  }, [takeAlbums])
+    return { id, columns, tiles: tiles.map((t, i) => ({ ...t, item: items[i] })) }
+  }, [takeItems])
 
   const rebuild = useCallback((columns, { keepFrac = false } = {}) => {
     const el = scrollRef.current
     const maxScroll = el ? el.scrollHeight - el.clientHeight : 0
-    restoreRef.current = keepFrac && el && maxScroll > 0 ? el.scrollTop / maxScroll : 0
-    // 重建后旧的裁剪补偿不再适用
-    adjustRef.current = 0
-    pendingEdgeRef.current = false
+    restoreRef.current = {
+      fraction: keepFrac && el && maxScroll > 0 ? el.scrollTop / maxScroll : 0,
+    }
+    scrollRebaseRef.current = null
+    pendingEdgeRef.current = true
     const bh = bandH(sizeRef.current.cell) + WALL_GAP
     const viewH = el?.clientHeight || window.innerHeight
     const count = Math.max(4, Math.ceil((viewH * 2.5) / bh) + 1)
@@ -91,12 +114,30 @@ export default function PosterWall() {
   }, [createBand])
 
   const load = useCallback(async () => {
+    const generation = ++loadSeqRef.current
     setStatus('loading')
     setError(null)
+    allRef.current = []
+    setBands([])
     try {
-      const all = await api.albums()
+      let all
+      let name = ''
+      if (playlistId) {
+        const [songs, playlists] = await Promise.all([
+          api.playlistSongs(playlistId, Infinity),
+          api.playlists().catch(() => []),
+        ])
+        if (generation !== loadSeqRef.current) return
+        all = songWallItems(songs)
+        name = playlists.find((playlist) => playlist.id === playlistId)?.name || '播放列表'
+      } else {
+        const albums = await api.albums()
+        if (generation !== loadSeqRef.current) return
+        all = albumWallItems(albums)
+      }
+      setSourceName(name)
+      setSourceCount(all.length)
       if (!all.length) {
-        allRef.current = []
         setStatus('empty')
         return
       }
@@ -105,14 +146,57 @@ export default function PosterWall() {
       cursorRef.current = 0
       seqRef.current = 0
       colsRef.current = 0
-      setBands([])
+      residualRef.current = 0
+      scrollRebaseRef.current = null
       setStatus('ready')
     } catch (e) {
+      if (generation !== loadSeqRef.current) return
       setError(e)
       setStatus('error')
     }
-  }, [])
-  useEffect(() => { load() }, [load])
+  }, [playlistId])
+  useEffect(() => {
+    const sequence = loadSeqRef
+    load()
+    return () => { sequence.current++ }
+  }, [load])
+  useEffect(() => {
+    if (!playlistId) return
+    const changed = (event) => { if (event.detail === playlistId) load() }
+    window.addEventListener('dsm:playlist-changed', changed)
+    return () => window.removeEventListener('dsm:playlist-changed', changed)
+  }, [playlistId, load])
+  useEffect(() => {
+    if (!songWall) return
+    const changed = (event) => {
+      const next = applyFavoriteChanges(allRef.current, event.detail)
+      if (next === allRef.current) return
+      allRef.current = next
+      const byKey = new Map(next.map((item) => [item.key, item]))
+      poolRef.current = poolRef.current.map((item) => byKey.get(item.key) || item)
+      setBands((current) => {
+        let changedBands = false
+        const updated = current.map((band) => {
+          let changedTiles = false
+          const tiles = band.tiles.map((tile) => {
+            const replacement = byKey.get(tile.item.key)
+            if (!replacement || replacement === tile.item) return tile
+            changedTiles = true
+            changedBands = true
+            return { ...tile, item: replacement }
+          })
+          return changedTiles ? { ...band, tiles } : band
+        })
+        return changedBands ? updated : current
+      })
+    }
+    window.addEventListener('dsm:favorite-changed', changed)
+    window.addEventListener('dsm:favorites-changed', changed)
+    return () => {
+      window.removeEventListener('dsm:favorite-changed', changed)
+      window.removeEventListener('dsm:favorites-changed', changed)
+    }
+  }, [songWall])
 
   // 挂载后让海报墙自身获得焦点，Esc 等按键无需先点击
   useEffect(() => { rootRef.current?.focus() }, [])
@@ -184,8 +268,15 @@ export default function PosterWall() {
     prevSizeRef.current = { columns: size.columns, cell: size.cell }
     if (!prev.cell || !size.cell || prev.columns !== size.columns) return
     const el = scrollRef.current
-    if (el && prev.cell !== size.cell) el.scrollTop *= size.cell / prev.cell
-  }, [size.columns, size.cell])
+    if (el && prev.cell !== size.cell) {
+      const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
+      const visual = el.scrollTop + residualRef.current
+      const target = Math.min(maxScroll, Math.max(0, visual * size.cell / prev.cell))
+      el.scrollTop = target
+      residualRef.current = residualForTarget(target, el.scrollTop)
+      applyBandTransforms()
+    }
+  }, [size.columns, size.cell, applyBandTransforms])
 
   useEffect(() => {
     if (status !== 'ready' || !size.columns) return
@@ -195,20 +286,26 @@ export default function PosterWall() {
     rebuild(size.columns, { keepFrac })
   }, [status, size.columns, size.cell, rebuild])
 
-  // 裁剪/重建之后统一修正滚动位置，避免画面跳变
+  // 分带提交在绘制前完成：重建/裁剪后按实际 scrollTop 重算余量，并同步到所有新带。
   useLayoutEffect(() => {
-    pendingEdgeRef.current = false
     const el = scrollRef.current
     if (!el) return
-    if (adjustRef.current) {
-      el.scrollTop = Math.max(0, el.scrollTop - adjustRef.current)
-      adjustRef.current = 0
+    const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
+    if (restoreRef.current) {
+      const target = Math.min(maxScroll, Math.max(0, restoreRef.current.fraction * maxScroll))
+      el.scrollTop = target
+      residualRef.current = residualForTarget(target, el.scrollTop)
+      restoreRef.current = null
+    } else if (scrollRebaseRef.current) {
+      const { visual, shift } = scrollRebaseRef.current
+      const target = Math.min(maxScroll, Math.max(0, visual - shift))
+      el.scrollTop = target
+      residualRef.current = rebaseResidual({ visual, shift, actualScrollTop: el.scrollTop })
+      scrollRebaseRef.current = null
     }
-    if (restoreRef.current > 0) {
-      el.scrollTop = restoreRef.current * Math.max(0, el.scrollHeight - el.clientHeight)
-      restoreRef.current = 0
-    }
-  }, [bands])
+    applyBandTransforms()
+    pendingEdgeRef.current = false
+  }, [bands, applyBandTransforms])
 
   const checkEdges = useCallback(() => {
     const el = scrollRef.current
@@ -217,7 +314,8 @@ export default function PosterWall() {
     if (pendingEdgeRef.current) return // 等上一次追加/裁剪提交，避免叠加
     const bh = bandH(s.cell) + WALL_GAP
     const viewH = el.clientHeight
-    const remain = el.scrollHeight - el.scrollTop - viewH
+    const visual = el.scrollTop + residualRef.current
+    const remain = el.scrollHeight - visual - viewH
     if (remain < viewH * 1.5) {
       const need = Math.ceil((viewH * 2.5 - remain) / bh)
       const count = Math.max(1, Math.min(4, need))
@@ -231,10 +329,10 @@ export default function PosterWall() {
     let k = 0
     while (
       bandsRef.current.length - k > min &&
-      el.scrollTop - k * bh > bandH(s.cell) + keepAbove
+      visual - k * bh > bandH(s.cell) + keepAbove
     ) k++
     if (k > 0) {
-      adjustRef.current += k * bh
+      scrollRebaseRef.current = { visual, shift: k * bh }
       pendingEdgeRef.current = true
       setBands((b) => b.slice(k))
     }
@@ -249,17 +347,16 @@ export default function PosterWall() {
     checkEdgesRef.current()
   }, [])
 
-  // 自动滚动：rAF + refs，不把每帧位置写进 React state
+  // 自动滚动：rAF + refs，不把每帧位置写进 React state；直接平移各分带，不继承父级变量。
   useEffect(() => {
     if (!auto) return
     const el = scrollRef.current
     if (!el) return
     let raf = 0
     let last = performance.now()
-    let sub = 0 // scrollTop 只能取整，剩下的亚像素用 transform 补偿
     let edgeAt = 0
     const loop = (now) => {
-      const dt = Math.min(0.1, (now - last) / 1000)
+      const dt = (now - last) / 1000
       last = now
       const ui = useUI.getState()
       const paused =
@@ -269,15 +366,17 @@ export default function PosterWall() {
         ui.menu || ui.dialog || ui.fullPlayer ||
         useUpdate.getState().open ||
         document.hidden
-      if (!paused) {
-        sub += SPEED * dt
-        const whole = Math.floor(sub)
-        if (whole > 0) {
-          sub -= whole
-          el.scrollTop += whole
-        }
-        const bands = bandsElRef.current
-        if (bands) bands.style.transform = sub ? `translate3d(0, ${sub}px, 0)` : ''
+      if (!paused && !pendingEdgeRef.current) {
+        const maxScroll = Math.max(0, el.scrollHeight - el.clientHeight)
+        const target = nextScrollTarget({
+          scrollTop: el.scrollTop,
+          residual: residualRef.current,
+          dt,
+          maxScroll,
+        })
+        el.scrollTop = target
+        residualRef.current = residualForTarget(target, el.scrollTop)
+        applyBandTransforms()
       }
       if (now - edgeAt > 250) {
         edgeAt = now
@@ -286,19 +385,17 @@ export default function PosterWall() {
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
-    return () => {
-      cancelAnimationFrame(raf)
-      if (bandsElRef.current) bandsElRef.current.style.transform = ''
-    }
-  }, [auto])
+    return () => cancelAnimationFrame(raf)
+  }, [auto, applyBandTransforms])
 
   const hold = useCallback(() => { holdRef.current = performance.now() + 2500 }, [])
 
   const exit = useCallback(() => {
+    if (playlistId) return navigate(`/playlist/${encodeURIComponent(playlistId)}`)
     const idx = window.history.state?.idx ?? 0
     if (idx > 0) navigate(-1)
     else navigate('/')
-  }, [navigate])
+  }, [navigate, playlistId])
 
   useEffect(() => {
     const k = (e) => {
@@ -325,15 +422,31 @@ export default function PosterWall() {
     if (scrollRef.current) scrollRef.current.scrollTop = 0
   }, [rebuild])
 
-  const onPlay = useCallback((album) => {
+  const onPlay = useCallback((item) => {
     const p = usePlayer.getState()
+    if (item.kind === 'song') {
+      const items = allRef.current
+      if (item.sourceIndex >= 0 && item.sourceIndex < items.length) {
+        p.play(items.map((entry) => entry.song), item.sourceIndex)
+      }
+      return
+    }
+    const album = item.album
     const at = p.queue.findIndex((s) => s.albumId === album.id)
-    // 专辑已在当前歌单里：跳到它在队列中的位置，保留队列和底部的随机/循环设置
+    // 专辑已在当前歌单里：跳到它在队列里的位置，保留队列和底部的随机/循环设置
     if (at >= 0) return p.playIndex(at)
     // 不在当前歌单里：把这张专辑作为新队列播放，仍沿用底部当前的随机/循环设置
     playAlbum(album.id)
   }, [])
-  const onMenu = useCallback((e, album) => { openAlbumMenu(e, album, navigate) }, [navigate])
+  const onMenu = useCallback((e, item) => {
+    e.preventDefault?.()
+    e.stopPropagation?.()
+    if (item.kind === 'song') {
+      useUI.getState().openMenu(e.clientX, e.clientY, songMenuRef.current([item.song]))
+      return
+    }
+    openAlbumMenu(e, item.album, navigate)
+  }, [navigate])
 
   return (
     <section
@@ -349,9 +462,17 @@ export default function PosterWall() {
         onPointerEnter={() => { chromeRef.current = true }}
         onPointerLeave={() => { chromeRef.current = false }}
       >
-        <button className="wall-pill" onClick={exit} aria-label="退出海报墙">
-          <Icon.ChevronLeft size={17} /><span>返回</span>
-        </button>
+        <div className="wall-top-left">
+          <button className="wall-pill" onClick={exit} aria-label="退出海报墙">
+            <Icon.ChevronLeft size={17} /><span>返回</span>
+          </button>
+          {songWall && (
+            <div className="wall-source-info">
+              <span className="wall-source-name" title={sourceName || '播放列表'}>{sourceName || '播放列表'}</span>
+              <span className="wall-source-count">{sourceCount} 首</span>
+            </div>
+          )}
+        </div>
         <div className="wall-top-right">
           <button
             className={`wall-round ${auto ? 'on' : ''}`}
@@ -382,13 +503,14 @@ export default function PosterWall() {
           style={{ '--wall-cell': `${size.cell}px`, '--wall-gap': `${WALL_GAP}px`, '--wall-pad': `${size.pad}px` }}
         >
           {bands.map((band) => (
-            <div key={band.id} className="wall-band" style={{ gridTemplateColumns: `repeat(${band.columns}, ${size.cell}px)` }}>
+            <div key={band.id} className="wall-band" data-band-id={band.id} style={{ gridTemplateColumns: `repeat(${band.columns}, ${size.cell}px)` }}>
               {band.tiles.map((t) => (
                 <WallTile
-                  key={`${t.album.id}:${t.c}:${t.r}`}
-                  album={t.album}
+                  key={`${t.item.key}:${t.c}:${t.r}`}
+                  item={t.item}
+                  sourceIndex={t.item.sourceIndex}
                   tile={t}
-                  current={t.album.id === currentAlbumId}
+                  current={t.item.kind === 'song' ? t.item.id === currentSongId : t.item.album.id === currentAlbumId}
                   onPlay={onPlay}
                   onMenu={onMenu}
                 />
@@ -399,19 +521,20 @@ export default function PosterWall() {
       </div>
 
       {status === 'loading' && (
-        <div className="wall-state"><Spinner size={30} /><span>正在铺开封面…</span></div>
+        <div className="wall-state"><Spinner size={30} /><span>{songWall ? '正在铺开歌单封面…' : '正在铺开封面…'}</span></div>
       )}
       {status === 'empty' && (
         <div className="wall-state">
           <Icon.Note size={40} />
-          <div className="wall-state-title">资料库里还没有专辑</div>
-          <span className="wall-state-sub">先在 DSM Audio Station 中添加音乐，再回来看看。</span>
+          <div className="wall-state-title">{songWall ? '这个播放列表是空的' : '资料库里还没有专辑'}</div>
+          <span className="wall-state-sub">{songWall ? '返回播放列表添加歌曲后再试。' : '先在 DSM Audio Station 中添加音乐，再回来看看。'}</span>
+          {songWall && <button className="wall-btn" onClick={exit}>返回播放列表</button>}
         </div>
       )}
       {status === 'error' && (
         <div className="wall-state" role="alert">
           <Icon.Close size={36} />
-          <div className="wall-state-title">无法载入资料库</div>
+          <div className="wall-state-title">{songWall ? '无法载入播放列表' : '无法载入资料库'}</div>
           <div className="wall-state-sub selectable">{error?.message || String(error)}</div>
           <button className="wall-btn" onClick={load}>重试</button>
         </div>

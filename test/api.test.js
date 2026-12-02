@@ -138,6 +138,26 @@ describe('播放列表写操作', () => {
     expect(up.searchParams.get('limit')).toBe('2')
   })
 
+  it('playlistSongs 默认保留 500 上限，Infinity 返回全部 501 首', async () => {
+    const songs = Array.from({ length: 501 }, (_, i) => ({
+      id: `m${i}`,
+      title: `歌曲 ${i}`,
+      path: `/music/${i}.flac`,
+      additional: {
+        song_tag: { album: '长列表', artist: '测试', duration: 180, track: i + 1 },
+        song_audio: { codec: 'flac', bitrate: 920, frequency: 96000 },
+      },
+    }))
+    globalThis.fetch = async () => ({
+      status: 200,
+      json: async () => ({ success: true, data: { playlists: [{ additional: { songs } }] } }),
+    })
+    expect(await api.playlistSongs('p1')).toHaveLength(500)
+    const all = await api.playlistSongs('p1', Infinity)
+    expect(all).toHaveLength(501)
+    expect(all.at(-1)).toMatchObject({ id: 'm500', title: '歌曲 500' })
+  })
+
   it('reorderPlaylist 用完整新顺序替换列表', async () => {
     const calls = []
     globalThis.fetch = async (url) => {
