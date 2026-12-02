@@ -21,6 +21,7 @@ const minBands = (viewH, bh) => Math.ceil(viewH / bh) + 3
 export default function PosterWall() {
   const navigate = useNavigate()
   const rootRef = useRef(null)
+  const bandsElRef = useRef(null)
   const scrollRef = useRef(null)
   const allRef = useRef([])
   const poolRef = useRef([])
@@ -255,7 +256,7 @@ export default function PosterWall() {
     if (!el) return
     let raf = 0
     let last = performance.now()
-    let acc = 0
+    let sub = 0 // scrollTop 只能取整，剩下的亚像素用 transform 补偿
     let edgeAt = 0
     const loop = (now) => {
       const dt = Math.min(0.1, (now - last) / 1000)
@@ -269,12 +270,14 @@ export default function PosterWall() {
         useUpdate.getState().open ||
         document.hidden
       if (!paused) {
-        acc += SPEED * dt
-        if (acc >= 1) {
-          const step = Math.floor(acc)
-          acc -= step
-          el.scrollTop += step
+        sub += SPEED * dt
+        const whole = Math.floor(sub)
+        if (whole > 0) {
+          sub -= whole
+          el.scrollTop += whole
         }
+        const bands = bandsElRef.current
+        if (bands) bands.style.transform = sub ? `translate3d(0, ${sub}px, 0)` : ''
       }
       if (now - edgeAt > 250) {
         edgeAt = now
@@ -283,7 +286,10 @@ export default function PosterWall() {
       raf = requestAnimationFrame(loop)
     }
     raf = requestAnimationFrame(loop)
-    return () => cancelAnimationFrame(raf)
+    return () => {
+      cancelAnimationFrame(raf)
+      if (bandsElRef.current) bandsElRef.current.style.transform = ''
+    }
   }, [auto])
 
   const hold = useCallback(() => { holdRef.current = performance.now() + 2500 }, [])
@@ -365,6 +371,7 @@ export default function PosterWall() {
       >
         <div
           className="wall-bands"
+          ref={bandsElRef}
           style={{ '--wall-cell': `${size.cell}px`, '--wall-gap': `${WALL_GAP}px`, '--wall-pad': `${size.pad}px` }}
         >
           {bands.map((band) => (
