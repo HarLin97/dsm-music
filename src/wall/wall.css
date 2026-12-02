@@ -1,11 +1,29 @@
 /* ============ 海报墙 ============ */
-.app.wall-mode { --sb-w: 0px; }
+.app.wall-mode { --sb-w: 0px; grid-template-rows: minmax(0, 1fr) 0; }
 .app.wall-mode .sidebar { display: none; }
 .app.wall-mode .navstrip { visibility: hidden; }
-.app.wall-mode .playerbar { grid-column: 1 / -1; }
+.app.wall-mode .playerbar {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 35;
+  height: var(--bar-h);
+  --bar-bg: rgba(20, 20, 22, 0.82);
+  --text: #f5f5f7;
+  --text2: rgba(235, 235, 245, 0.62);
+  --text3: rgba(235, 235, 245, 0.3);
+  --sep: rgba(255, 255, 255, 0.09);
+  --hover: rgba(255, 255, 255, 0.08);
+  --press: rgba(255, 255, 255, 0.12);
+  --input: rgba(255, 255, 255, 0.1);
+  border-top: 1px solid var(--sep);
+  transition: transform 0.3s var(--ease-sheet), opacity 0.2s var(--ease-out);
+}
+.app.wall-mode.wall-bar-hidden .playerbar {
+  transform: translateY(100%);
+  opacity: 0;
+  pointer-events: none;
+}
 
 .poster-wall {
-  position: fixed; inset: 0 0 var(--bar-h) 0; z-index: 30;
+  position: fixed; inset: 0; z-index: 30;
   background: #0a0a0b; color: #fff; overflow: hidden;
   animation: wall-in 0.45s var(--ease-out) backwards;
 }

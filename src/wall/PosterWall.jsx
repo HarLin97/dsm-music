@@ -116,6 +116,37 @@ export default function PosterWall() {
   // 挂载后让海报墙自身获得焦点，Esc 等按键无需先点击
   useEffect(() => { rootRef.current?.focus() }, [])
 
+  // 沉浸模式：鼠标移动/点击/滚动时显示底部播放栏，静止约 2.5 秒后自动隐藏；
+  // 指针停在播放栏上时保持显示，方便连续操作。
+  useEffect(() => {
+    let timer = 0
+    const hide = () => {
+      if (document.querySelector('.playerbar')?.matches(':hover')) {
+        timer = setTimeout(hide, 1200)
+        return
+      }
+      const ui = useUI.getState()
+      if (!ui.wallBarHidden) ui.setWallBarHidden(true)
+    }
+    const show = () => {
+      const ui = useUI.getState()
+      if (ui.wallBarHidden) ui.setWallBarHidden(false)
+      clearTimeout(timer)
+      timer = setTimeout(hide, 2500)
+    }
+    window.addEventListener('pointermove', show)
+    window.addEventListener('pointerdown', show)
+    window.addEventListener('wheel', show, { passive: true })
+    show()
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('pointermove', show)
+      window.removeEventListener('pointerdown', show)
+      window.removeEventListener('wheel', show)
+      useUI.getState().setWallBarHidden(false)
+    }
+  }, [])
+
   // 宽度测量：列数变化时重建，列数不变时按格子比例缩放滚动位置
   useLayoutEffect(() => {
     const el = scrollRef.current

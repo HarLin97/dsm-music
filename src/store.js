@@ -38,6 +38,7 @@ export const useUI = create((set, get) => ({
   panel: null, // null | 'lyrics' | 'queue'
   fullPlayer: false,
   wallOpen: false,
+  wallBarHidden: false,
   playlists: [],
   theme: LS.get('theme', 'system'),
   palette: isPalette(LS.get('palette', 'red')) ? LS.get('palette', 'red') : 'red',
@@ -139,6 +140,10 @@ export const useUI = create((set, get) => ({
   setWallAuto(on) {
     LS.set('wallAuto', !!on)
     set({ wallAuto: !!on })
+  },
+  setWallBarHidden(hidden) {
+    if (get().wallBarHidden === !!hidden) return
+    set({ wallBarHidden: !!hidden })
   },
   setTheme(mode) {
     LS.set('theme', mode)

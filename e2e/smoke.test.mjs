@@ -406,11 +406,15 @@ test('海报墙：拼贴、自动滚动与播放', async (t) => {
   await win.locator('.wall-tile').first().waitFor()
   assert.equal(await win.locator('.sidebar').isVisible(), false, '海报墙应隐藏侧栏')
 
+  // 底部播放栏静止后自动隐藏，移动鼠标后恢复
+  await win.waitForFunction(() => document.querySelector('.app')?.classList.contains('wall-bar-hidden'), null, { timeout: 5000 })
+  await win.mouse.move(600, 500)
+  await win.waitForFunction(() => !document.querySelector('.app')?.classList.contains('wall-bar-hidden'), null, { timeout: 2000 })
+
   const scroll = win.locator('.wall-scroll')
   const bar = win.getByRole('contentinfo', { name: '播放器' })
-  const box = await bar.boundingBox()
-  assert.ok(box, '播放器应可见')
-  await win.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  // 鼠标移到墙面空白处：显示底部播放栏，同时不悬停顶部工具条
+  await win.mouse.move(600, 500)
   const before = await scroll.evaluate((el) => el.scrollTop)
   await until(async () => (await scroll.evaluate((el) => el.scrollTop)) > before, '自动滚动应让 scrollTop 增加')
 
@@ -419,7 +423,7 @@ test('海报墙：拼贴、自动滚动与播放', async (t) => {
   const album = label.split('，')[0]
   // 顶部工具条或自动滚动位置可能影响命中，直接用 DOM click 验证播放动作
   await tile.evaluate((el) => el.click())
-  await until(async () => (await bar.locator('.pb-sub').innerText()).includes(album), '点击封面后应播放该专辑')
+  await until(async () => (await bar.locator('.pb-sub').textContent()).includes(album), '点击封面后应播放该专辑')
 
   await win.keyboard.press('Escape')
   await wall.waitFor({ state: 'detached' })
