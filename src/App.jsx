@@ -198,7 +198,7 @@ function Shell() {
   const rail = w < RAIL_BREAKPOINT || collapsed
   const location = useLocation()
   const wall = location.pathname === '/wall'
-  const wallBarHidden = useUI((s) => s.wallBarHidden)
+  const wallChromeHidden = useUI((s) => s.wallChromeHidden)
   useEffect(() => { useUI.setState({ rail }) }, [rail])
   useEffect(() => {
     useUI.setState({ wallOpen: wall })
@@ -209,7 +209,7 @@ function Shell() {
   return (
     <>
     <Wallpaper />
-    <div className={`app ${rail ? 'rail' : ''} ${wall ? 'wall-mode' : ''} ${wall && wallBarHidden ? 'wall-bar-hidden' : ''}`}>
+    <div className={`app ${rail ? 'rail' : ''} ${wall ? 'wall-mode' : ''} ${wall && wallChromeHidden ? 'wall-chrome-hidden' : ''}`}>
       <Sidebar rail={rail} />
       <div className="main-col">
         <NavStrip canToggle={w >= RAIL_BREAKPOINT} />

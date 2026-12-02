@@ -116,21 +116,23 @@ export default function PosterWall() {
   // 挂载后让海报墙自身获得焦点，Esc 等按键无需先点击
   useEffect(() => { rootRef.current?.focus() }, [])
 
-  // 沉浸模式：鼠标移动/点击/滚动时显示底部播放栏，静止约 2.5 秒后自动隐藏；
-  // 指针停在播放栏上时保持显示，方便连续操作。
+  // 沉浸模式：鼠标移动/点击/滚动时显示顶部工具条与底部播放栏，静止约 2.5 秒后一起隐藏；
+  // 指针停在工具条或播放栏上时保持显示，方便连续操作。
   useEffect(() => {
     let timer = 0
     const hide = () => {
-      if (document.querySelector('.playerbar')?.matches(':hover')) {
+      const hovering = document.querySelector('.playerbar')?.matches(':hover') ||
+        document.querySelector('.wall-top')?.matches(':hover')
+      if (hovering) {
         timer = setTimeout(hide, 1200)
         return
       }
       const ui = useUI.getState()
-      if (!ui.wallBarHidden) ui.setWallBarHidden(true)
+      if (!ui.wallChromeHidden) ui.setWallChromeHidden(true)
     }
     const show = () => {
       const ui = useUI.getState()
-      if (ui.wallBarHidden) ui.setWallBarHidden(false)
+      if (ui.wallChromeHidden) ui.setWallChromeHidden(false)
       clearTimeout(timer)
       timer = setTimeout(hide, 2500)
     }
@@ -143,7 +145,7 @@ export default function PosterWall() {
       window.removeEventListener('pointermove', show)
       window.removeEventListener('pointerdown', show)
       window.removeEventListener('wheel', show)
-      useUI.getState().setWallBarHidden(false)
+      useUI.getState().setWallChromeHidden(false)
     }
   }, [])
 

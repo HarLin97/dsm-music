@@ -16,8 +16,13 @@
   border-top: 1px solid var(--sep);
   transition: transform 0.3s var(--ease-sheet), opacity 0.2s var(--ease-out);
 }
-.app.wall-mode.wall-bar-hidden .playerbar {
+.app.wall-mode.wall-chrome-hidden .playerbar {
   transform: translateY(100%);
+  opacity: 0;
+  pointer-events: none;
+}
+.app.wall-mode.wall-chrome-hidden .wall-top {
+  transform: translateY(-100%);
   opacity: 0;
   pointer-events: none;
 }
@@ -87,6 +92,7 @@
   display: flex; align-items: center; justify-content: space-between; padding: 0 14px;
   -webkit-app-region: drag;
   background: linear-gradient(to bottom, rgba(0, 0, 0, 0.6), rgba(0, 0, 0, 0));
+  transition: transform 0.3s var(--ease-sheet), opacity 0.2s var(--ease-out);
 }
 .platform-win32 .wall-top, .platform-linux .wall-top { padding-right: 150px; }
 .platform-darwin .wall-top { padding-left: 84px; }

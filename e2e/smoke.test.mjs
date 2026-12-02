@@ -406,10 +406,20 @@ test('海报墙：拼贴、自动滚动与播放', async (t) => {
   await win.locator('.wall-tile').first().waitFor()
   assert.equal(await win.locator('.sidebar').isVisible(), false, '海报墙应隐藏侧栏')
 
-  // 底部播放栏静止后自动隐藏，移动鼠标后恢复
-  await win.waitForFunction(() => document.querySelector('.app')?.classList.contains('wall-bar-hidden'), null, { timeout: 5000 })
+  // 顶部工具条与底部播放栏静止后一起隐藏，移动鼠标后恢复
+  await win.waitForFunction(() => document.querySelector('.app')?.classList.contains('wall-chrome-hidden'), null, { timeout: 5000 })
+  await win.waitForFunction(() => {
+    const el = document.querySelector('.wall-top')
+    if (!el) return false
+    return getComputedStyle(el).opacity === '0' || el.getBoundingClientRect().bottom <= 0
+  }, null, { timeout: 2000 })
   await win.mouse.move(600, 500)
-  await win.waitForFunction(() => !document.querySelector('.app')?.classList.contains('wall-bar-hidden'), null, { timeout: 2000 })
+  await win.waitForFunction(() => !document.querySelector('.app')?.classList.contains('wall-chrome-hidden'), null, { timeout: 2000 })
+  await win.waitForFunction(() => {
+    const el = document.querySelector('.wall-top')
+    if (!el) return false
+    return getComputedStyle(el).opacity !== '0' && el.getBoundingClientRect().top >= 0
+  }, null, { timeout: 2000 })
 
   const scroll = win.locator('.wall-scroll')
   const bar = win.getByRole('contentinfo', { name: '播放器' })
