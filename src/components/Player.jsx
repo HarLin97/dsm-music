@@ -172,10 +172,9 @@ export function PlayerBar() {
   const location = useLocation()
   const navigate = useNavigate()
   const onWall = location.pathname === '/wall'
+  const onAllWall = onWall && new URLSearchParams(location.search).get('all') === '1'
   const toggleWall = () => {
-    if (!onWall) return navigate('/wall')
-    const playlistId = new URLSearchParams(location.search).get('playlist')
-    if (playlistId) return navigate(`/playlist/${encodeURIComponent(playlistId)}`)
+    if (!onAllWall) return navigate('/wall?all=1')
     const idx = window.history.state?.idx ?? 0
     if (idx > 0) navigate(-1)
     else navigate('/')
@@ -251,11 +250,11 @@ export function PlayerBar() {
       <div className="pb-right">
         <QualityBadge song={song} />
         <button
-          className={`icon-btn ${onWall ? 'on' : ''}`}
+          className={`icon-btn ${onAllWall ? 'on' : ''}`}
           onClick={toggleWall}
-          title={onWall ? '退出海报墙' : '海报墙'}
-          aria-label={onWall ? '退出海报墙' : '海报墙'}
-          aria-pressed={onWall}
+          title={onAllWall ? '退出海报墙' : '海报墙'}
+          aria-label={onAllWall ? '退出海报墙' : '海报墙'}
+          aria-pressed={onAllWall}
         >
           <Icon.Wall size={18} />
         </button>

@@ -23,7 +23,8 @@ export default function PosterWall() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const playlistId = searchParams.get('playlist') || ''
-  const songWall = !!playlistId
+  const allWall = searchParams.get('all') === '1'
+  const songWall = !!playlistId || allWall
   const songMenu = useSongMenu()
   const songMenuRef = useRef(songMenu)
   songMenuRef.current = songMenu
@@ -130,6 +131,11 @@ export default function PosterWall() {
         if (generation !== loadSeqRef.current) return
         all = songWallItems(songs)
         name = playlists.find((playlist) => playlist.id === playlistId)?.name || '播放列表'
+      } else if (allWall) {
+        const songs = await api.songs()
+        if (generation !== loadSeqRef.current) return
+        all = songWallItems(songs)
+        name = '全部歌曲'
       } else {
         const albums = await api.albums()
         if (generation !== loadSeqRef.current) return
@@ -154,7 +160,7 @@ export default function PosterWall() {
       setError(e)
       setStatus('error')
     }
-  }, [playlistId])
+  }, [playlistId, allWall])
   useEffect(() => {
     const sequence = loadSeqRef
     load()

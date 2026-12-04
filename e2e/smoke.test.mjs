@@ -394,7 +394,7 @@ test('海报墙：拼贴、自动滚动与播放', async (t) => {
     // 断言失败时也退出海报墙，否则侧栏保持 display:none，后续用例全部超时
     if (!(await win.locator('.poster-wall').count())) return
     await win.keyboard.press('Escape').catch(() => {})
-    await win.evaluate(() => { if (location.hash === '#/wall') location.hash = '#/' }).catch(() => {})
+    await win.evaluate(() => { if (location.hash.startsWith('#/wall')) location.hash = '#/' }).catch(() => {})
     await win.locator('.poster-wall').waitFor({ state: 'detached', timeout: 5000 }).catch(() => {})
   })
 
@@ -440,9 +440,16 @@ test('海报墙：拼贴、自动滚动与播放', async (t) => {
   await wall.waitFor({ state: 'detached' })
 
   await bar.getByRole('button', { name: '海报墙', exact: true }).click()
-  await win.locator('.poster-wall').waitFor()
+  const allWall = win.locator('.poster-wall')
+  await allWall.waitFor()
+  await win.locator('.wall-source-name').getByText('全部歌曲', { exact: true }).waitFor({ state: 'attached' })
+  const firstSong = win.locator('.wall-tile').first()
+  const songLabel = await firstSong.getAttribute('aria-label')
+  const songTitle = songLabel.split('，')[0]
+  await firstSong.evaluate((el) => el.click())
+  await until(async () => (await bar.locator('.pb-title').textContent()) === songTitle, '全部歌曲墙点歌后应从该曲开始播放')
   await bar.getByRole('button', { name: '退出海报墙' }).click()
-  await win.locator('.poster-wall').waitFor({ state: 'detached' })
+  await allWall.waitFor({ state: 'detached' })
 })
 
 test('播放列表：新建、加歌、移除、重命名、删除', async () => {
