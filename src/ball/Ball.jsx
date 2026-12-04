@@ -147,10 +147,11 @@ export default function Ball() {
   const later = (key, fn, ms) => { clearTimeout(timers.current[key]); timers.current[key] = setTimeout(fn, ms) }
   useEffect(() => () => Object.values(timers.current).forEach(clearTimeout), [])
 
-  // 透明窗口默认鼠标穿透，Windows 只转发鼠标移动消息，所以用 mouse 事件（而不是 pointer 事件）判断悬停
+  // 透明窗口默认鼠标穿透，Windows 只转发鼠标移动消息，所以用 mouse 事件（而不是 pointer 事件）判断悬停。
+  // 悬停/移动时反复重申“可交互”：系统层偶尔会把球重新置回穿透（尤其窗口重建后），
+  // 此时页面仍能收到移动并展开，但点击/拖拽会被透传；主进程会对重申限速并重设。
   const interactive = useRef(false)
   const setInteractive = (on) => {
-    if (interactive.current === on) return
     interactive.current = on
     bridge?.setInteractive(on)
   }

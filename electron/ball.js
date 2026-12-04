@@ -27,6 +27,7 @@ function createBall({ preload, load, readPrefs, writePrefs, command, showMain, m
   let anchor = 'right'
   let state = {}
   let drag = null // { cursor, ball, follow: 截止时间, timer }
+  let interactiveAt = 0 // 上次重申“可交互”的时间（限速重置系统层的鼠标穿透）
   let wanted = false
 
   const alive = () => win && !win.isDestroyed()
@@ -51,6 +52,7 @@ function createBall({ preload, load, readPrefs, writePrefs, command, showMain, m
     const areas = screen.getAllDisplays().map((d) => d.workArea)
     ball = ball && G.isOnScreen(ball, areas) ? G.clampBall(ball, workAreaFor(ball)) : initialBall()
     anchor = G.anchorFor(ball, workAreaFor(ball))
+    interactiveAt = 0
     const w = win = new BrowserWindow({
       ...G.windowBounds(ball, anchor),
       frame: false,
@@ -116,7 +118,21 @@ function createBall({ preload, load, readPrefs, writePrefs, command, showMain, m
 
   const fromBall = (e) => alive() && e.sender === win.webContents
   ipcMain.on('ball:ready', (e) => { if (!fromBall(e)) return; send('ball:layout', { anchor }); send('ball:state', state) })
-  ipcMain.on('ball:interactive', (e, on) => { if (fromBall(e) && CAN_PASS_THROUGH) win.setIgnoreMouseEvents(!on, { forward: true }) })
+  ipcMain.on('ball:interactive', (e, on) => {
+    // 拖动期间不要碰系统层的穿透状态：中途重设会让 Windows 偶尔丢掉指针捕获，
+    // 表现为按住移动但球没有被拖动。按住时窗口本来就是可交互的。
+    if (!fromBall(e) || !CAN_PASS_THROUGH || drag) return
+    const now = Date.now()
+    if (on) {
+      // 悬停移动很频繁；限速重申，系统层若把球重置回穿透，最多 120ms 后自动恢复
+      if (now - interactiveAt < 120) return
+      interactiveAt = now
+      win.setIgnoreMouseEvents(false, { forward: true })
+    } else {
+      interactiveAt = 0
+      win.setIgnoreMouseEvents(true, { forward: true })
+    }
+  })
   ipcMain.on('ball:command', (e, cmd, arg) => {
     if (!fromBall(e)) return
     if (cmd === 'show-main') showMain()
@@ -146,6 +162,18 @@ function createBall({ preload, load, readPrefs, writePrefs, command, showMain, m
   }
   screen.on('display-removed', recheck)
   screen.on('display-metrics-changed', recheck)
+
+  // Windows 偶尔会把置顶透明窗口重新置回鼠标穿透：此时页面还能收到移动并展开，
+  // 但点击/拖拽全被透传。主进程按光标位置兜底，光标在球上时持续恢复可交互。
+  if (CAN_PASS_THROUGH) {
+    setInterval(() => {
+      if (!alive() || !ball || !win.isVisible() || drag) return
+      const c = screen.getCursorScreenPoint()
+      if (c.x < ball.x || c.x >= ball.x + G.BALL || c.y < ball.y || c.y >= ball.y + G.BALL) return
+      interactiveAt = Date.now()
+      win.setIgnoreMouseEvents(false, { forward: true })
+    }, 120)
+  }
 
   return {
     setVisible(v) {
