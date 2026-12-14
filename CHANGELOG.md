@@ -1,5 +1,16 @@
 # 更新日志
 
+## 1.1.1
+
+### 修复
+
+- macOS 包改为 ad-hoc 签名（此前完全不签名），避免 Apple Silicon 上启动时被 Gatekeeper 直接判定为“已损坏”。首次从浏览器下载打开若仍提示，执行 `sudo xattr -cr "/Applications/群晖音乐.app"` 即可，README 已补充说明。
+- macOS 应用内更新替换 `.app` 后自动清除 `com.apple.quarantine` 隔离标记，升级后不再被 Gatekeeper 拦截。
+
+### 说明
+
+- 未使用 Apple Developer ID 签名与公证，首次手动安装仍需在“系统设置 → 隐私与安全性”中允许一次。
+
 ## 1.1.0
 
 ### 新功能

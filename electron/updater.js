@@ -1151,6 +1151,11 @@ function createUpdater({
         throw e
       }
       fs.rmSync(backup, { recursive: true, force: true })
+      // zip 的 com.apple.quarantine 会被 ditto 带到新 .app；未公证构建带隔离启动会提示“已损坏”。
+      // 清理失败不阻止更新，用户仍可按 README 手动执行 xattr。
+      if (typeof adapter.clearQuarantine === 'function') {
+        try { await adapter.clearQuarantine(appBundlePath) } catch {}
+      }
       await adapter.relaunch(path.join(appBundlePath, 'Contents', 'MacOS', path.basename(newExe)), ['--updated'])
       quitAfterRelaunch()
       return { ok: true, target: 'zip', path: appBundlePath }

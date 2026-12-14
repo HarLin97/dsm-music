@@ -271,6 +271,9 @@ function createUpdateHttp({ net, shell, app, userAgent = 'DSM-Music' } = {}) {
     // macOS 自带 ditto 能完整保留 .app 内的符号链接与扩展属性；普通 unzip 会破坏包结构。
     extractZip: (zip, dest) => execFileP('/usr/bin/ditto', ['-x', '-k', zip, dest]),
     copyDir: (src, dest) => execFileP('/usr/bin/ditto', [src, dest]),
+    // 浏览器/下载器给 zip 打的隔离标记会被 ditto 带到新 .app 上；未公证的构建带隔离启动会被
+    // Gatekeeper 判为“已损坏”。替换完成后清掉，应用内更新才能直接重启。
+    clearQuarantine: (target) => execFileP('/usr/bin/xattr', ['-dr', 'com.apple.quarantine', target]),
     openPath: (file) => shell.openPath(file),
     showItemInFolder: (file) => shell.showItemInFolder(file),
   }

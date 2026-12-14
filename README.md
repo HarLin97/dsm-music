@@ -91,7 +91,13 @@
 - **Linux x64 / arm64**：`DSM-Music-*-x86_64.AppImage` / `DSM-Music-*-arm64.AppImage`，或对应的 `-amd64.deb` / `-arm64.deb`。
 - **macOS Intel / Apple Silicon**：`DSM-Music-*-x64.dmg`、`DSM-Music-*-arm64.dmg`，或 `.zip`。
 
-macOS 包未签名、未公证，首次打开需右键“打开”，或在“系统设置 → 隐私与安全性”中允许。Linux AppImage 需先 `chmod +x`；deb 可用 `sudo apt install ./DSM-Music-*.deb` 安装。
+macOS 包使用 ad-hoc 签名，未使用 Apple Developer ID 签名与公证。从浏览器下载后首次打开若提示“已损坏，无法打开”，这是 Gatekeeper 给下载文件加的隔离标记，并非文件损坏，执行一次：
+
+```bash
+sudo xattr -cr "/Applications/群晖音乐.app"
+```
+
+然后在“系统设置 → 隐私与安全性”中允许打开（或在 Finder 中右键“打开”）。Linux AppImage 需先 `chmod +x`；deb 可用 `sudo apt install ./DSM-Music-*.deb` 安装。
 
 ### 在线升级
 
@@ -103,7 +109,7 @@ Windows、Linux 与 macOS 都支持应用内在线升级：启动后约 12 秒�
 4. 安装方式：
    - **Windows 安装版**：NSIS 静默安装并自动重启；**便携版**：复制到当前 exe 所在目录后启动新版本。
    - **Linux AppImage**：下载后原地替换当前 AppImage 并重启；**deb**：下载后打开系统安装器（安装需要管理员权限），安装完成后重新打开应用。
-   - **macOS**：下载 zip 后替换当前 `.app` 并重启；dmg 仍可从发布页手动下载。未签名版本的首次启动限制仍然存在。
+   - **macOS**：下载 zip 后替换当前 `.app` 并重启；dmg 仍可从发布页手动下载。应用内更新会清除新包的隔离标记；首次手动安装仍需按上面的 `xattr` 步骤允许一次。
 
 GitHub API 未登录时每小时最多 60 次请求，因此自动检查限制为每 6 小时一次。Windows 0.3.0、Linux / macOS 0.5.0 及之后的版本内置更新器；更早的版本需要手动下载一次最新版，之后即可在线升级。下载地址、镜像列表和状态机设计见 `electron/updater.js`。
 

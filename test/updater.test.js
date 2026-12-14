@@ -72,6 +72,7 @@ function makeAdapter({ json, redirect, download } = {}) {
     chmod: vi.fn(async (file, mode) => fs.promises.chmod(file, mode)),
     extractZip: vi.fn(async () => { throw new Error('no extractZip') }),
     copyDir: vi.fn(async (src, dest) => fs.cpSync(src, dest, { recursive: true })),
+    clearQuarantine: vi.fn(async () => true),
     relaunch: vi.fn(async () => true),
     openPath: vi.fn(async () => ''),
     showItemInFolder: vi.fn(),
@@ -970,7 +971,39 @@ describe('跨平台下载与安装', () => {
     expect(r.target).toBe('zip')
     expect(fs.readFileSync(exe, 'utf8')).toBe('new')
     expect(fs.existsSync(`${bundle}.old`)).toBe(false)
+    expect(adapter.clearQuarantine).toHaveBeenCalledWith(bundle)
+    expect(adapter.clearQuarantine.mock.invocationCallOrder[0])
+      .toBeLessThan(adapter.relaunch.mock.invocationCallOrder[0])
     expect(adapter.relaunch).toHaveBeenCalledWith(exe, ['--updated'])
     await until(() => onInstall.mock.calls.length > 0)
+  })
+
+  it('macOS 清除隔离标记失败时仍继续重启', async () => {
+    const root = tmpDir()
+    const updates = path.join(root, 'updates')
+    fs.mkdirSync(updates, { recursive: true })
+    const bundle = path.join(root, 'App.app')
+    const exe = path.join(bundle, 'Contents', 'MacOS', 'App')
+    fs.mkdirSync(path.dirname(exe), { recursive: true })
+    fs.writeFileSync(exe, 'old')
+    seedCrossDownloaded(updates, { platform: 'darwin', kind: 'zip', bytes: ZIP })
+    const adapter = makeAdapter()
+    adapter.clearQuarantine.mockRejectedValue(new Error('xattr failed'))
+    adapter.extractZip.mockImplementation(async (zip, dest) => {
+      const dir = path.join(dest, 'App.app', 'Contents', 'MacOS')
+      fs.mkdirSync(dir, { recursive: true })
+      fs.writeFileSync(path.join(dir, 'App'), 'new')
+    })
+    const { u } = makeUpdater({
+      adapter,
+      dir: updates,
+      platform: 'darwin',
+      arch: 'x64',
+      appBundlePath: bundle,
+      appExePath: exe,
+    })
+    const r = await u.install()
+    expect(r.ok).toBe(true)
+    expect(adapter.relaunch).toHaveBeenCalledWith(exe, ['--updated'])
   })
 })
