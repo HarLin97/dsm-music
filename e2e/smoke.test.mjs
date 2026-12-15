@@ -436,20 +436,30 @@ test('海报墙：拼贴、自动滚动与播放', async (t) => {
   await tile.evaluate((el) => el.click())
   await until(async () => (await bar.locator('.pb-sub').textContent()).includes(album), '点击封面后应播放该专辑')
 
-  await win.keyboard.press('Escape')
-  await wall.waitFor({ state: 'detached' })
-
+  // 从专辑墙切到全部歌曲墙（替换历史记录），退出后应回到进入海报墙之前的页面
+  await win.mouse.move(600, 500)
   await bar.getByRole('button', { name: '海报墙', exact: true }).click()
   const allWall = win.locator('.poster-wall')
   await allWall.waitFor()
   await win.locator('.wall-source-name').getByText('全部歌曲', { exact: true }).waitFor({ state: 'attached' })
+  let total = 0
+  await until(async () => {
+    total = Number((await win.locator('.wall-source-count').textContent()).replace(/\D+/g, ''))
+    return total > 0
+  }, '全部歌曲墙应显示歌曲数量')
   const firstSong = win.locator('.wall-tile').first()
+  const songId = await firstSong.getAttribute('data-item-id')
   const songLabel = await firstSong.getAttribute('aria-label')
   const songTitle = songLabel.split('，')[0]
   await firstSong.evaluate((el) => el.click())
   await until(async () => (await bar.locator('.pb-title').textContent()) === songTitle, '全部歌曲墙点歌后应从该曲开始播放')
+  const saved = await win.evaluate(() => JSON.parse(localStorage.getItem('dsm:queue')))
+  assert.equal(saved.queue.length, total, '全部歌曲墙点歌后队列应包含全部歌曲')
+  assert.equal(saved.original.length, total, '全部歌曲墙原始队列应包含全部歌曲')
+  assert.equal(saved.queue[saved.index].id, songId, '应从点击的歌曲开始播放')
   await bar.getByRole('button', { name: '退出海报墙' }).click()
   await allWall.waitFor({ state: 'detached' })
+  assert.ok(!(await win.evaluate(() => location.hash)).startsWith('#/wall'), '从专辑墙进入全部歌曲墙后退出应回到原页面')
 })
 
 test('播放列表：新建、加歌、移除、重命名、删除', async () => {

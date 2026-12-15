@@ -131,7 +131,7 @@ export function PlaylistCard({ playlist, index = 0 }) {
             onClick={async (e) => {
               e.stopPropagation()
               try {
-                const s = await api.playlistSongs(playlist.id)
+                const s = await api.playlistSongs(playlist.id, Infinity)
                 if (s.length) usePlayer.getState().play(s, 0, { shuffle: false })
                 else useUI.getState().showToast('这个播放列表是空的')
               } catch (err) { useUI.getState().showToast('播放失败：' + err.message) }

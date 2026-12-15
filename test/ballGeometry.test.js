@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import G from '../electron/ballGeometry.js'
 
-const { BALL, PAD, WIN_W, WIN_H, EDGE, anchorFor, windowBounds, clampBall, defaultBall, isOnScreen } = G
+const { BALL, PAD, WIN_W, WIN_H, EDGE, anchorFor, windowBounds, clampBall, defaultBall, isOnScreen, hitBall } = G
 const wa = { x: 0, y: 0, width: 1920, height: 1040 } // 主屏工作区（去掉任务栏）
 const second = { x: 1920, y: 0, width: 1280, height: 984 } // 右侧第二块屏幕
 
@@ -41,5 +41,15 @@ describe('悬浮球几何', () => {
     const onSecond = { x: 2500, y: 400 }
     expect(isOnScreen(onSecond, [wa, second])).toBe(true)
     expect(isOnScreen(onSecond, [wa])).toBe(false)
+  })
+
+  it('光标命中圆球矩形（含边界，不含右下外边）', () => {
+    const b = { x: 1800, y: 500 }
+    expect(hitBall({ x: 1800, y: 500 }, b)).toBe(true)
+    expect(hitBall({ x: 1800 + BALL - 1, y: 500 + BALL - 1 }, b)).toBe(true)
+    expect(hitBall({ x: 1799, y: 500 }, b)).toBe(false)
+    expect(hitBall({ x: 1800, y: 499 }, b)).toBe(false)
+    expect(hitBall({ x: 1800 + BALL, y: 500 }, b)).toBe(false)
+    expect(hitBall({ x: 1800, y: 500 + BALL }, b)).toBe(false)
   })
 })

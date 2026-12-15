@@ -96,11 +96,12 @@ function buildData(showcase, playlistSongCount = 0) {
     }
   }
   const genres = GENRES.map((name, i) => ({ id: `genre_${i}`, name, song_count: tracks.filter((t) => t.genre === name).length }))
+  const pickSong = (i) => wallSongIds[Math.min(i, wallSongIds.length - 1)]
   const playlists = playlistSongCount > 0
     ? [
         { id: 'playlist_1', name: '长列表海报墙', song_ids: wallSongIds, library: 'shared' },
-        { id: 'playlist_fallback', name: '无封面海报墙', song_ids: [wallSongIds[0], wallSongIds[1], wallSongIds[2]], library: 'shared' },
-        { id: 'playlist_repeat', name: '重复歌曲海报墙', song_ids: [wallSongIds[1], wallSongIds[2], wallSongIds[1], wallSongIds[500]], library: 'shared' },
+        { id: 'playlist_fallback', name: '无封面海报墙', song_ids: [pickSong(0), pickSong(1), pickSong(2)], library: 'shared' },
+        { id: 'playlist_repeat', name: '重复歌曲海报墙', song_ids: [pickSong(1), pickSong(2), pickSong(1), pickSong(500)], library: 'shared' },
         { id: 'playlist_empty', name: '空海报墙', song_ids: [], library: 'shared' },
       ]
     : [

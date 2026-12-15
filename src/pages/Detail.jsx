@@ -136,7 +136,7 @@ export function PlaylistDetail() {
   const seq = useRef(0)
   const load = useCallback(() => {
     const n = ++seq.current
-    return api.playlistSongs(id)
+    return api.playlistSongs(id, Infinity)
       .then((s) => { if (n === seq.current) { setSongs(s); setError(null) } })
       .catch((e) => { if (n === seq.current) setError(e) })
   }, [id])

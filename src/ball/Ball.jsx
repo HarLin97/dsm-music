@@ -185,9 +185,11 @@ export default function Ball() {
     const p = press.current
     press.current = null
     if (!p) return
+    // 无论是否移动都要通知主进程结束拖动：否则单击后主进程一直认为“正在拖动”，
+    // 后续的穿透/交互切换都会被忽略，透明窗口会一直挡住下面的桌面。
+    bridge?.dragEnd()
     if (p.moved) {
       setDragging(false)
-      bridge?.dragEnd()
       // 松手时光标可能已在面板外
       if (!e.currentTarget.matches(':hover')) onLeave()
     } else if (p.onOrb) bridge?.command('show-main')

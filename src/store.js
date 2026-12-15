@@ -478,8 +478,16 @@ export const usePlayer = create((set, get) => ({
     const on = !shuffle
     let q = queue, i = index
     if (cur) {
-      if (on) { q = [cur, ...shuffled(original.filter((s) => s.id !== cur.id))]; i = 0 }
-      else { q = original; i = Math.max(0, original.findIndex((s) => s.id === cur.id)) }
+      if (on) {
+        // 只移除当前这一处（歌单里可能有同 id 的重复歌曲），不要把该歌曲的所有出现都过滤掉
+        q = [cur, ...shuffled(original.filter((_, i2) => i2 !== index))]
+        i = 0
+      } else {
+        // 优先按对象引用定位当前这一处，退回到按 id 找第一处（重启后队列与原始列表不是同一批对象）
+        const at = original.indexOf(cur)
+        q = original
+        i = at >= 0 ? at : Math.max(0, original.findIndex((s) => s.id === cur.id))
+      }
     }
     LS.set('shuffle', on)
     set({ shuffle: on, queue: q, index: i })

@@ -38,4 +38,9 @@ function isOnScreen(ball, workAreas) {
   return workAreas.some((w) => cx >= w.x && cx <= w.x + w.width && cy >= w.y && cy <= w.y + w.height)
 }
 
-module.exports = { BALL, PAD, PANEL, WIN_W, WIN_H, EDGE, anchorFor, windowBounds, clampBall, defaultBall, isOnScreen }
+/** 屏幕坐标是否落在圆球的矩形范围内（主进程按光标兜底恢复交互时用） */
+function hitBall(point, ball) {
+  return point.x >= ball.x && point.x < ball.x + BALL && point.y >= ball.y && point.y < ball.y + BALL
+}
+
+module.exports = { BALL, PAD, PANEL, WIN_W, WIN_H, EDGE, anchorFor, windowBounds, clampBall, defaultBall, isOnScreen, hitBall }

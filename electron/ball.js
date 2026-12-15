@@ -108,6 +108,12 @@ function createBall({ preload, load, readPrefs, writePrefs, command, showMain, m
   }
   function endDrag() {
     if (!drag) return
+    if (!drag.moved) {
+      // 按下但没移动（单击）：只清掉拖动状态，不挪位置、不写配置
+      stopFollow()
+      drag = null
+      return
+    }
     followCursor()
     stopFollow()
     drag = null
@@ -143,10 +149,11 @@ function createBall({ preload, load, readPrefs, writePrefs, command, showMain, m
   ipcMain.on('ball:drag-start', (e) => {
     if (!fromBall(e)) return
     stopFollow()
-    drag = { cursor: screen.getCursorScreenPoint(), ball: { ...ball }, follow: 0, timer: null }
+    drag = { cursor: screen.getCursorScreenPoint(), ball: { ...ball }, follow: 0, timer: null, moved: false }
   })
   ipcMain.on('ball:drag-move', (e) => {
     if (!fromBall(e) || !drag) return
+    drag.moved = true
     drag.follow = Date.now() + 400
     if (!drag.timer) drag.timer = setInterval(followCursor, 16)
     followCursor()
@@ -169,7 +176,7 @@ function createBall({ preload, load, readPrefs, writePrefs, command, showMain, m
     setInterval(() => {
       if (!alive() || !ball || !win.isVisible() || drag) return
       const c = screen.getCursorScreenPoint()
-      if (c.x < ball.x || c.x >= ball.x + G.BALL || c.y < ball.y || c.y >= ball.y + G.BALL) return
+      if (!G.hitBall(c, ball)) return
       interactiveAt = Date.now()
       win.setIgnoreMouseEvents(false, { forward: true })
     }, 120)

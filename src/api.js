@@ -275,7 +275,7 @@ export const api = {
     invalidate('plcover:' + id)
   },
   removeFromPlaylist: async (id, songIds) => {
-    const songs = await api.playlistSongs(id, 5000)
+    const songs = await api.playlistSongs(id, Infinity)
     const drop = new Set(songIds)
     const keep = songs.filter((s) => !drop.has(s.id)).map((s) => s.id)
     await call('SYNO.AudioStation.Playlist', 'updatesongs', {

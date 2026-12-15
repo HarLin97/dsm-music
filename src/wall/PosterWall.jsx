@@ -38,6 +38,7 @@ export default function PosterWall() {
   const seqRef = useRef(0)
   const loadSeqRef = useRef(0)
   const [status, setStatus] = useState('loading') // loading | ready | empty | error
+  const [loadVersion, setLoadVersion] = useState(0)
   const [error, setError] = useState(null)
   const [sourceName, setSourceName] = useState('')
   const [sourceCount, setSourceCount] = useState(0)
@@ -64,14 +65,16 @@ export default function PosterWall() {
   const currentAlbumId = usePlayer((s) => s.queue[s.index]?.albumId || '')
   const currentSongId = usePlayer((s) => s.queue[s.index]?.id || '')
 
+  const appliedResidualRef = useRef(null)
   const applyBandTransforms = useCallback((residual = residualRef.current) => {
     const bandsEl = bandsElRef.current
     if (!bandsEl) return
     const offset = Math.abs(residual) < 1e-6 ? 0 : residual
+    // 余量没变时不重写样式：CSSOM 会把 translate3d 规范化（0 → 0px），直接比较字符串永远不等
+    if (appliedResidualRef.current === offset) return
+    appliedResidualRef.current = offset
     const transform = `translate3d(0, ${-offset}px, 0)`
-    for (const band of bandsEl.children) {
-      if (band.style.transform !== transform) band.style.transform = transform
-    }
+    for (const band of bandsEl.children) band.style.transform = transform
   }, [])
 
   // 取下一批海报项；池用完重新洗牌，接缝处避免连续重复
@@ -79,6 +82,7 @@ export default function PosterWall() {
     const out = []
     while (out.length < n) {
       if (cursorRef.current >= poolRef.current.length) {
+        if (!allRef.current.length) break // 数据已清空（正在重新加载），不要造出 undefined 卡片
         const prev = poolRef.current[poolRef.current.length - 1]
         const next = shuffled(allRef.current)
         if (next.length > 1 && prev && next[0]?.id === prev.id) next.push(next.shift())
@@ -94,6 +98,7 @@ export default function PosterWall() {
     const seed = (seedRef.current + seqRef.current * 2654435761) >>> 0
     const tiles = tileGrid({ columns, rows: WALL_ROWS, seed })
     const items = takeItems(tiles.length)
+    if (items.length < tiles.length) return null
     const id = seqRef.current++
     return { id, columns, tiles: tiles.map((t, i) => ({ ...t, item: items[i] })) }
   }, [takeItems])
@@ -110,7 +115,10 @@ export default function PosterWall() {
     const viewH = el?.clientHeight || window.innerHeight
     const count = Math.max(4, Math.ceil((viewH * 2.5) / bh) + 1)
     const next = []
-    for (let i = 0; i < count; i++) next.push(createBand(columns))
+    for (let i = 0; i < count; i++) {
+      const band = createBand(columns)
+      if (band) next.push(band)
+    }
     setBands(next)
   }, [createBand])
 
@@ -118,19 +126,26 @@ export default function PosterWall() {
     const generation = ++loadSeqRef.current
     setStatus('loading')
     setError(null)
+    setSourceName(allWall ? '全部歌曲' : '')
+    setSourceCount(0)
     allRef.current = []
+    poolRef.current = []
+    cursorRef.current = 0
+    pendingEdgeRef.current = true // 等空分带提交后再允许边缘追加，避免读到已清空的池
     setBands([])
     try {
       let all
       let name = ''
       if (playlistId) {
-        const [songs, playlists] = await Promise.all([
-          api.playlistSongs(playlistId, Infinity),
-          api.playlists().catch(() => []),
-        ])
+        // 歌单名只是标题装饰，不阻塞歌曲墙渲染；列表慢或失败时先显示“播放列表”
+        api.playlists().then((playlists) => {
+          if (generation !== loadSeqRef.current) return
+          const found = playlists.find((playlist) => playlist.id === playlistId)?.name
+          if (found) setSourceName(found)
+        }).catch(() => {})
+        const songs = await api.playlistSongs(playlistId, Infinity)
         if (generation !== loadSeqRef.current) return
         all = songWallItems(songs)
-        name = playlists.find((playlist) => playlist.id === playlistId)?.name || '播放列表'
       } else if (allWall) {
         const songs = await api.songs()
         if (generation !== loadSeqRef.current) return
@@ -141,7 +156,7 @@ export default function PosterWall() {
         if (generation !== loadSeqRef.current) return
         all = albumWallItems(albums)
       }
-      setSourceName(name)
+      if (name) setSourceName(name)
       setSourceCount(all.length)
       if (!all.length) {
         setStatus('empty')
@@ -154,6 +169,7 @@ export default function PosterWall() {
       colsRef.current = 0
       residualRef.current = 0
       scrollRebaseRef.current = null
+      setLoadVersion((v) => v + 1)
       setStatus('ready')
     } catch (e) {
       if (generation !== loadSeqRef.current) return
@@ -290,7 +306,7 @@ export default function PosterWall() {
     const keepFrac = colsRef.current !== 0 && bandsRef.current.length > 0
     colsRef.current = size.columns
     rebuild(size.columns, { keepFrac })
-  }, [status, size.columns, size.cell, rebuild])
+  }, [status, size.columns, size.cell, rebuild, loadVersion])
 
   // 分带提交在绘制前完成：重建/裁剪后按实际 scrollTop 重算余量，并同步到所有新带。
   useLayoutEffect(() => {
@@ -306,9 +322,10 @@ export default function PosterWall() {
       const { visual, shift } = scrollRebaseRef.current
       const target = Math.min(maxScroll, Math.max(0, visual - shift))
       el.scrollTop = target
-      residualRef.current = rebaseResidual({ visual, shift, actualScrollTop: el.scrollTop })
+      residualRef.current = rebaseResidual({ visual, shift, actualScrollTop: el.scrollTop, maxScroll })
       scrollRebaseRef.current = null
     }
+    appliedResidualRef.current = null
     applyBandTransforms()
     pendingEdgeRef.current = false
   }, [bands, applyBandTransforms])
@@ -326,9 +343,14 @@ export default function PosterWall() {
       const need = Math.ceil((viewH * 2.5 - remain) / bh)
       const count = Math.max(1, Math.min(4, need))
       const fresh = []
-      for (let i = 0; i < count; i++) fresh.push(createBand(s.columns))
-      pendingEdgeRef.current = true
-      setBands((b) => [...b, ...fresh])
+      for (let i = 0; i < count; i++) {
+        const band = createBand(s.columns)
+        if (band) fresh.push(band)
+      }
+      if (fresh.length) {
+        pendingEdgeRef.current = true
+        setBands((b) => [...b, ...fresh])
+      }
     }
     const keepAbove = viewH * 1.5
     const min = minBands(viewH, bh)
@@ -369,7 +391,7 @@ export default function PosterWall() {
         holdRef.current > now ||
         chromeRef.current ||
         focusRef.current ||
-        ui.menu || ui.dialog || ui.fullPlayer ||
+        ui.menu || ui.dialog || ui.fullPlayer || ui.tagEditor ||
         useUpdate.getState().open ||
         document.hidden
       if (!paused && !pendingEdgeRef.current) {
@@ -410,7 +432,7 @@ export default function PosterWall() {
       if (e.key !== 'Escape' || e.defaultPrevented) return
       const ui = useUI.getState()
       if (ui.panel) { useUI.getState().closePanel(); return }
-      if (ui.menu || ui.dialog || ui.fullPlayer) return
+      if (ui.menu || ui.dialog || ui.fullPlayer || ui.tagEditor) return
       e.preventDefault()
       exit()
     }
@@ -474,7 +496,7 @@ export default function PosterWall() {
           </button>
           {songWall && (
             <div className="wall-source-info">
-              <span className="wall-source-name" title={sourceName || '播放列表'}>{sourceName || '播放列表'}</span>
+              <span className="wall-source-name" title={sourceName || (allWall ? '全部歌曲' : '播放列表')}>{sourceName || (allWall ? '全部歌曲' : '播放列表')}</span>
               <span className="wall-source-count">{sourceCount} 首</span>
             </div>
           )}
@@ -527,20 +549,27 @@ export default function PosterWall() {
       </div>
 
       {status === 'loading' && (
-        <div className="wall-state"><Spinner size={30} /><span>{songWall ? '正在铺开歌单封面…' : '正在铺开封面…'}</span></div>
+        <div className="wall-state">
+          <Spinner size={30} />
+          <span>{allWall ? '正在铺开全部歌曲封面…' : songWall ? '正在铺开歌单封面…' : '正在铺开封面…'}</span>
+        </div>
       )}
       {status === 'empty' && (
         <div className="wall-state">
           <Icon.Note size={40} />
-          <div className="wall-state-title">{songWall ? '这个播放列表是空的' : '资料库里还没有专辑'}</div>
-          <span className="wall-state-sub">{songWall ? '返回播放列表添加歌曲后再试。' : '先在 DSM Audio Station 中添加音乐，再回来看看。'}</span>
-          {songWall && <button className="wall-btn" onClick={exit}>返回播放列表</button>}
+          <div className="wall-state-title">
+            {allWall ? '资料库里还没有歌曲' : songWall ? '这个播放列表是空的' : '资料库里还没有专辑'}
+          </div>
+          <span className="wall-state-sub">
+            {playlistId ? '返回播放列表添加歌曲后再试。' : '先在 DSM Audio Station 中添加音乐，再回来看看。'}
+          </span>
+          {songWall && <button className="wall-btn" onClick={exit}>{playlistId ? '返回播放列表' : '返回'}</button>}
         </div>
       )}
       {status === 'error' && (
         <div className="wall-state" role="alert">
           <Icon.Close size={36} />
-          <div className="wall-state-title">{songWall ? '无法载入播放列表' : '无法载入资料库'}</div>
+          <div className="wall-state-title">{playlistId ? '无法载入播放列表' : '无法载入资料库'}</div>
           <div className="wall-state-sub selectable">{error?.message || String(error)}</div>
           <button className="wall-btn" onClick={load}>重试</button>
         </div>

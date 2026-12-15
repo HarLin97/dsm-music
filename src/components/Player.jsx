@@ -174,7 +174,8 @@ export function PlayerBar() {
   const onWall = location.pathname === '/wall'
   const onAllWall = onWall && new URLSearchParams(location.search).get('all') === '1'
   const toggleWall = () => {
-    if (!onAllWall) return navigate('/wall?all=1')
+    // 从专辑墙/歌单墙切到全部歌曲墙时替换当前历史记录，退出后回到进入海报墙之前的页面
+    if (!onAllWall) return navigate('/wall?all=1', { replace: onWall })
     const idx = window.history.state?.idx ?? 0
     if (idx > 0) navigate(-1)
     else navigate('/')

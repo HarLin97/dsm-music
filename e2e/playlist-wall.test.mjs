@@ -84,7 +84,7 @@ test('播放列表可进入 501 首歌曲海报墙并播放完整列表', { time
     await login(win)
     await go(win, '#/playlist/playlist_1')
     await win.getByRole('heading', { name: '长列表海报墙', exact: true }).waitFor()
-    await win.getByText('500 首歌曲').waitFor()
+    await win.getByText('501 首歌曲').waitFor()
 
     const actions = win.locator('.detail-actions')
     const entry = actions.getByRole('button', { name: '海报墙', exact: true })
@@ -116,8 +116,12 @@ test('播放列表可进入 501 首歌曲海报墙并播放完整列表', { time
 
     await go(win, '#/wall')
     await win.locator('.poster-wall').waitFor()
+    await win.locator('.wall-source-info').waitFor({ state: 'detached' })
+    await win.waitForFunction(() => {
+      const tile = document.querySelector('.wall-tile')
+      return tile && !tile.getAttribute('aria-label').startsWith('海报墙歌曲 ')
+    })
     assert.equal(await win.locator('.wall-source-name').count(), 0, '全库墙不应显示播放列表标题')
-    await win.locator('.wall-tile').first().waitFor()
     assert.doesNotMatch(await win.locator('.wall-tile').first().getAttribute('aria-label'), /^海报墙歌曲 /, '来源切换后不能残留播放列表池')
     await go(win, '#/wall?playlist=playlist_1')
     await waitSource(win, '长列表海报墙', 501)
