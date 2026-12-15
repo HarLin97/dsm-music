@@ -797,7 +797,8 @@ test('悬浮球：主窗口反复显示 / 隐藏后，悬浮球仍可控制', as
     await until(ballVisible, `第 ${round + 1} 次隐藏主窗口后应显示悬浮球`)
     const before = await ballBounds()
     const ball = await nextOnBall()
-    await ball.locator('.orb').click()
+    // 点击圆球会打开主窗口并销毁悬浮球窗口；窗口在点击过程中关闭时 Playwright 会报 target closed
+    await ball.locator('.orb').click().catch((e) => { if (!/closed/i.test(e.message)) throw e })
     await until(mainVisible, '点击圆球应打开主窗口')
     await until(async () => !(await windows()).some((w) => w.kind === 'ball'), '悬浮球隐藏时应销毁窗口')
     if (round) assert.deepEqual(lastBounds, before, '重新创建后应留在原位置')
