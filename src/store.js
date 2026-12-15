@@ -1,7 +1,8 @@
 import { create } from 'zustand'
 import { api, streamUrl, invalidate } from './api'
 import { acquireCover, prefetchCover, setCoverScope } from './covers'
-import { shuffled, clearCoverColors, mapLimit } from './lib'
+import { clearCoverColors, mapLimit } from './lib'
+import { buildShuffleOrder, resolveOriginalIndex } from './queueOrder'
 import { hasNextLyric, hasTranslation, lyricFrame, loadLyrics } from './lyrics'
 import { applyMotion } from './motion'
 import { DEFAULT_WALLPAPER, applyPalette, isPalette } from './appearance'
@@ -299,6 +300,8 @@ const saved = LS.get('queue', { queue: [], index: -1 })
 export const usePlayer = create((set, get) => ({
   queue: saved.queue || [],
   original: saved.original || saved.queue || [],
+  // 随机播放时 queue 每项在 original 中的下标（与 queue 等长）；用于重启后仍能区分重复歌曲的当前位置
+  originMap: Array.isArray(saved.originMap) ? saved.originMap : null,
   index: saved.index ?? -1,
   playing: false,
   loading: false,
@@ -310,8 +313,8 @@ export const usePlayer = create((set, get) => ({
   repeat: LS.get('repeat', 'off'), // off | all | one
 
   _persist() {
-    const { queue, original, index } = get()
-    LS.set('queue', { queue, original, index })
+    const { queue, original, index, originMap } = get()
+    LS.set('queue', { queue, original, index, originMap })
   },
 
   _load(song, autoplay = true, start = 0) {
@@ -336,12 +339,14 @@ export const usePlayer = create((set, get) => ({
     const useShuffle = shuffle ?? get().shuffle
     let queue = songs
     let index = startIndex
+    let originMap = null
     if (useShuffle) {
-      const first = songs[startIndex]
-      queue = [first, ...shuffled(songs.filter((_, i) => i !== startIndex))]
+      const order = buildShuffleOrder(songs.length, startIndex)
+      queue = order.map((i) => songs[i])
+      originMap = order
       index = 0
     }
-    set({ queue, original: songs, index, shuffle: useShuffle })
+    set({ queue, original: songs, index, shuffle: useShuffle, originMap })
     LS.set('shuffle', useShuffle)
     get()._load(queue[index])
     get()._persist()
@@ -373,7 +378,7 @@ export const usePlayer = create((set, get) => ({
     if (!queue.length) return get().play(songs, 0, { shuffle: false })
     const q = [...queue]
     q.splice(index + 1, 0, ...songs)
-    set({ queue: q, original: [...get().original, ...songs] })
+    set({ queue: q, original: [...get().original, ...songs], originMap: null })
     get()._persist()
     useUI.getState().showToast('将在接下来播放')
   },
@@ -381,18 +386,23 @@ export const usePlayer = create((set, get) => ({
   addToQueue(songs) {
     const { queue } = get()
     if (!queue.length) return get().play(songs, 0, { shuffle: false })
-    set({ queue: [...queue, ...songs], original: [...get().original, ...songs] })
+    set({ queue: [...queue, ...songs], original: [...get().original, ...songs], originMap: null })
     get()._persist()
     useUI.getState().showToast('已添加到播放队列')
   },
 
   removeFromQueue(i) {
-    const { queue, original, index } = get()
+    const { queue, original, index, originMap } = get()
     if (i === index || !queue[i]) return
     const q = queue.filter((_, k) => k !== i)
     // original 是关闭随机播放时恢复的顺序，也要去掉这一首，否则关闭随机后它又会回来
-    const o = original.findIndex((s) => s.id === queue[i].id)
-    set({ queue: q, original: o < 0 ? original : original.filter((_, k) => k !== o), index: i < index ? index - 1 : index })
+    let o = -1
+    if (Array.isArray(originMap) && originMap.length === queue.length) {
+      const mapped = originMap[i]
+      if (mapped >= 0 && mapped < original.length && original[mapped]?.id === queue[i].id) o = mapped
+    }
+    if (o < 0) o = original.findIndex((s) => s.id === queue[i].id)
+    set({ queue: q, original: o < 0 ? original : original.filter((_, k) => k !== o), originMap: null, index: i < index ? index - 1 : index })
     get()._persist()
   },
 
@@ -400,7 +410,7 @@ export const usePlayer = create((set, get) => ({
     const { queue, original, index } = get()
     const kept = queue.slice(0, index + 1)
     const ids = new Set(kept.map((s) => s.id))
-    set({ queue: kept, original: original.filter((s) => ids.has(s.id)) })
+    set({ queue: kept, original: original.filter((s) => ids.has(s.id)), originMap: null })
     get()._persist()
   },
 
@@ -473,24 +483,27 @@ export const usePlayer = create((set, get) => ({
   },
 
   toggleShuffle() {
-    const { shuffle, queue, original, index } = get()
+    const { shuffle, queue, original, index, originMap } = get()
     const cur = queue[index]
     const on = !shuffle
-    let q = queue, i = index
+    let q = queue, i = index, map = originMap
     if (cur) {
       if (on) {
         // 只移除当前这一处（歌单里可能有同 id 的重复歌曲），不要把该歌曲的所有出现都过滤掉
-        q = [cur, ...shuffled(original.filter((_, i2) => i2 !== index))]
+        const at = resolveOriginalIndex({ original, queue, index, originMap })
+        const order = buildShuffleOrder(original.length, at)
+        q = order.map((k) => original[k])
+        map = order
         i = 0
       } else {
-        // 优先按对象引用定位当前这一处，退回到按 id 找第一处（重启后队列与原始列表不是同一批对象）
-        const at = original.indexOf(cur)
+        // 按出现位置恢复原始顺序（含重启恢复后的重复歌曲）
         q = original
-        i = at >= 0 ? at : Math.max(0, original.findIndex((s) => s.id === cur.id))
+        map = null
+        i = resolveOriginalIndex({ original, queue, index, originMap })
       }
     }
     LS.set('shuffle', on)
-    set({ shuffle: on, queue: q, index: i })
+    set({ shuffle: on, queue: q, index: i, originMap: map })
     get()._persist()
   },
 
@@ -528,8 +541,8 @@ export const usePlayer = create((set, get) => ({
     pendingSeek = 0
     art?.release()
     art = null
-    set({ queue: [], original: [], index: -1, playing: false, currentTime: 0, duration: 0 })
-    LS.set('queue', { queue: [], index: -1 })
+    set({ queue: [], original: [], originMap: null, index: -1, playing: false, currentTime: 0, duration: 0 })
+    LS.set('queue', { queue: [], original: [], index: -1, originMap: null })
     LS.set('position', null)
   },
 }))

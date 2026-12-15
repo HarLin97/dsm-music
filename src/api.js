@@ -240,14 +240,19 @@ export const api = {
 
   playlists: async () => cached('playlists', 30_000, async () =>
     listOf(await call('SYNO.AudioStation.Playlist', 'list', { version: 3, query: { offset: 0, limit: 200 } }), 'playlists', mapPlaylist)),
-  playlistSongs: async (id, size = 500) => {
+  // getinfo 同时返回歌单名与歌曲；海报墙直接取名字，不必再查只返回前 200 个的 Playlist.list
+  playlistData: async (id, size = Infinity) => {
     const d = await call('SYNO.AudioStation.Playlist', 'getinfo', {
       version: 3,
       query: { id, additional: 'songs_song_tag,songs_song_audio,songs_song_rating' },
     })
     const pl = d.playlists?.[0]
-    return (pl?.additional?.songs || []).slice(0, size).map(mapSong)
+    return {
+      name: str(pl?.name),
+      songs: (pl?.additional?.songs || []).slice(0, size).map(mapSong),
+    }
   },
+  playlistSongs: async (id, size = 500) => (await api.playlistData(id, size)).songs,
   playlistCover: (id) => cached('plcover:' + id, 120_000, async () =>
     (await api.playlistSongs(id, 6)).find((x) => x.coverId)?.coverId || ''),
 

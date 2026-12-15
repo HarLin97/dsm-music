@@ -158,6 +158,25 @@ describe('播放列表写操作', () => {
     expect(all.at(-1)).toMatchObject({ id: 'm500', title: '歌曲 500' })
   })
 
+  it('playlistData 从 getinfo 同时返回歌单名与完整歌曲（不依赖 Playlist.list 的 200 条上限）', async () => {
+    const songs = Array.from({ length: 3 }, (_, i) => ({
+      id: `n${i}`,
+      title: `歌曲 ${i}`,
+      path: `/music/${i}.flac`,
+      additional: {
+        song_tag: { album: '长列表', artist: '测试', duration: 180, track: i + 1 },
+        song_audio: { codec: 'flac', bitrate: 920, frequency: 96000 },
+      },
+    }))
+    globalThis.fetch = async () => ({
+      status: 200,
+      json: async () => ({ success: true, data: { playlists: [{ name: '第 201 个歌单', additional: { songs } }] } }),
+    })
+    const data = await api.playlistData('p201', Infinity)
+    expect(data.name).toBe('第 201 个歌单')
+    expect(data.songs.map((s) => s.id)).toEqual(['n0', 'n1', 'n2'])
+  })
+
   it('reorderPlaylist 用完整新顺序替换列表', async () => {
     const calls = []
     globalThis.fetch = async (url) => {

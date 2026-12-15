@@ -137,15 +137,11 @@ export default function PosterWall() {
       let all
       let name = ''
       if (playlistId) {
-        // 歌单名只是标题装饰，不阻塞歌曲墙渲染；列表慢或失败时先显示“播放列表”
-        api.playlists().then((playlists) => {
-          if (generation !== loadSeqRef.current) return
-          const found = playlists.find((playlist) => playlist.id === playlistId)?.name
-          if (found) setSourceName(found)
-        }).catch(() => {})
-        const songs = await api.playlistSongs(playlistId, Infinity)
+        // getinfo 同时带歌单名与歌曲：不依赖只取前 200 个的 Playlist.list，也不会因名称查询阻塞封面墙
+        const data = await api.playlistData(playlistId, Infinity)
         if (generation !== loadSeqRef.current) return
-        all = songWallItems(songs)
+        all = songWallItems(data.songs)
+        name = data.name || '播放列表'
       } else if (allWall) {
         const songs = await api.songs()
         if (generation !== loadSeqRef.current) return

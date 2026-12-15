@@ -283,6 +283,8 @@ test('歌曲墙同步喜欢状态并保留重复歌曲来源索引', { timeout: 
     await win.evaluate(() => window.dispatchEvent(new CustomEvent('dsm:favorites-changed', {
       detail: { changes: [{ id: 'wall_2', favorite: true, rating: 5 }] },
     })))
+    // 等 React 提交 setBands 后再打开菜单，避免菜单拿到旧的 favorite 状态
+    await win.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     const secondB = win.locator('.wall-tile[data-item-id="wall_2"][data-source-index="1"]').first()
     await secondB.click({ button: 'right' })
     await menu.getByRole('menuitem', { name: '取消喜欢', exact: true }).waitFor({ timeout: 3000 })
