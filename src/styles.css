@@ -188,6 +188,8 @@ h1, h2 { margin: 0; }
   background: var(--sidebar); border-right: 1px solid var(--sep);
 }
 .sb-drag { position: absolute; inset: 0 0 auto 0; height: var(--strip-h); -webkit-app-region: drag; }
+/* macOS 的原生红绿灯按钮叠在窗口左上角：侧栏顶部留出空间，搜索框与导航项排在下面 */
+.platform-darwin .sidebar { padding-top: 40px; }
 .sb-search {
   position: relative; margin: 10px 14px 8px; height: 32px; border-radius: 8px; flex: none;
   background: var(--input); display: flex; align-items: center; gap: 6px; padding: 0 9px;
@@ -538,6 +540,7 @@ h1, h2 { margin: 0; }
 @keyframes drift-b { to { transform: translate(-15vmax, -10vmax) rotate(250deg) scale(1.15); } }
 .fp-bg-tint { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(var(--np-r), var(--np-g), var(--np-b), 0.25), rgba(0, 0, 0, 0.45)); }
 .fp-top { position: relative; z-index: 2; height: var(--strip-h); display: flex; align-items: center; padding: 0 16px; -webkit-app-region: drag; }
+.platform-darwin .fp-top { padding-left: 84px; } /* 给 macOS 红绿灯按钮留出位置，避免盖住收起按钮 */
 .fp-close { -webkit-app-region: no-drag; width: 36px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: rgba(255, 255, 255, 0.85); background: rgba(255, 255, 255, 0.1); }
 .fp-close:hover { background: rgba(255, 255, 255, 0.2); }
 .fp-main {
