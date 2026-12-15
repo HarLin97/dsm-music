@@ -255,3 +255,15 @@ export function lyricFrame(lines, t) {
     nextNextLyricTrans: afterNext.line?.translation || '',
   }
 }
+
+/**
+ * 自动滚动到当前句的目标位置：让当前句停在视口 anchor 比例处，并夹紧在 [0, maxScroll]。
+ * lineTop 必须是当前句相对滚动容器内容顶部的位置（不能用 line.offsetTop：滚动容器
+ * 未定位时 offsetTop 相对外层定位祖先，会把面板标题 / 翻译工具条高度算进去）。
+ */
+export function lyricScrollTarget({ lineTop, viewportHeight, scrollHeight, anchor = 0.32 }) {
+  if (!Number.isFinite(lineTop) || !Number.isFinite(viewportHeight) || viewportHeight <= 0) return 0
+  const total = Number.isFinite(scrollHeight) ? Math.max(0, scrollHeight) : 0
+  const max = Math.max(0, total - viewportHeight)
+  return Math.min(max, Math.max(0, lineTop - viewportHeight * anchor))
+}

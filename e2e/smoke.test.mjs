@@ -435,6 +435,11 @@ test('海报墙：拼贴、自动滚动与播放', async (t) => {
   // 顶部工具条或自动滚动位置可能影响命中，直接用 DOM click 验证播放动作
   await tile.evaluate((el) => el.click())
   await until(async () => (await bar.locator('.pb-sub').textContent()).includes(album), '点击封面后应播放该专辑')
+  assert.equal(
+    await bar.locator('.pb-title').evaluate((el) => getComputedStyle(el).color),
+    'rgb(245, 245, 247)',
+    '浅色主题下海报墙底部播放栏歌名应为浅色，不能继承正文黑色',
+  )
 
   // 从专辑墙切到全部歌曲墙（替换历史记录），退出后应回到进入海报墙之前的页面
   await win.mouse.move(600, 500)

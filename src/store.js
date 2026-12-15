@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { api, streamUrl, invalidate } from './api'
 import { acquireCover, prefetchCover, setCoverScope } from './covers'
 import { clearCoverColors, mapLimit } from './lib'
-import { buildShuffleOrder, resolveOriginalIndex } from './queueOrder'
+import { buildRotatedOrder, buildShuffleOrder, resolveOriginalIndex } from './queueOrder'
 import { hasNextLyric, hasTranslation, lyricFrame, loadLyrics } from './lyrics'
 import { applyMotion } from './motion'
 import { DEFAULT_WALLPAPER, applyPalette, isPalette } from './appearance'
@@ -333,8 +333,8 @@ export const usePlayer = create((set, get) => ({
     setTimeout(prefetchUpcoming, 1500) // 让当前歌曲的音频和封面先走
   },
 
-  /** 播放一组歌曲，从 startIndex 开始；shuffleAll 时随机排序 */
-  play(songs, startIndex = 0, { shuffle } = {}) {
+  /** 播放一组歌曲，从 startIndex 开始；shuffleAll 时随机排序；wrap 时顺序模式下从该曲循环排到队首 */
+  play(songs, startIndex = 0, { shuffle, wrap } = {}) {
     if (!songs.length) return
     const useShuffle = shuffle ?? get().shuffle
     let queue = songs
@@ -342,6 +342,11 @@ export const usePlayer = create((set, get) => ({
     let originMap = null
     if (useShuffle) {
       const order = buildShuffleOrder(songs.length, startIndex)
+      queue = order.map((i) => songs[i])
+      originMap = order
+      index = 0
+    } else if (wrap) {
+      const order = buildRotatedOrder(songs.length, startIndex)
       queue = order.map((i) => songs[i])
       originMap = order
       index = 0

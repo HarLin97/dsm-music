@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { usePlayer, useUI, useCurrent } from '../store'
 import { fmtTime, useCoverColor, useViewport } from '../lib'
-import { hasTranslation, lineAt, lineProgress, loadLyrics, peekLyrics } from '../lyrics'
+import { hasTranslation, lineAt, lineProgress, loadLyrics, lyricScrollTarget, peekLyrics } from '../lyrics'
 import { Cover, HeartIcon, Seg, Spinner, useSongMenu } from './common'
 import { closeFullPlayer, openFullPlayer } from '../motion'
 import * as Icon from '../icons'
@@ -288,21 +288,21 @@ export function PlayerBar() {
 // ---------- 歌词 ----------
 function useLyrics(song) {
   const id = song?.id
-  const [state, setState] = useState({ lines: [], loading: false })
+  const [state, setState] = useState({ lines: [], loading: false, id: null })
   useEffect(() => {
-    if (!id) return setState({ lines: [], loading: false })
+    if (!id) return setState({ lines: [], loading: false, id: null })
     const cached = peekLyrics(id)
-    if (cached) return setState({ lines: cached, loading: false })
+    if (cached) return setState({ lines: cached, loading: false, id })
     let dead = false
-    setState({ lines: [], loading: true })
-    loadLyrics(song).then((lines) => { if (!dead) setState({ lines, loading: false }) })
+    setState({ lines: [], loading: true, id })
+    loadLyrics(song).then((lines) => { if (!dead) setState({ lines, loading: false, id }) })
     return () => { dead = true }
   }, [id, song])
   return state
 }
 
 export function LyricsView({ song, big = false }) {
-  const { lines, loading } = useLyrics(song)
+  const { lines, loading, id: loadedId } = useLyrics(song)
   const time = usePlayer((s) => s.currentTime)
   const seek = usePlayer((s) => s.seek)
   const translation = useUI((s) => s.translation)
@@ -311,19 +311,70 @@ export function LyricsView({ song, big = false }) {
   const userScroll = useRef(0)
   const anchor = useRef(null) // 切换翻译时，当前句原文的视口位置
   const raf = useRef(0)
+  const resumeTimer = useRef(0)
   const synced = lines.length && lines[0].time >= 0
 
   const active = useMemo(() => lineAt(lines, time + 0.25), [time, lines])
   const progress = synced && active >= 0 ? lineProgress(lines, active, time, song?.duration || 0) : 0
   const hasTrans = useMemo(() => hasTranslation(lines), [lines])
   const showTrans = translation && hasTrans
+  const activeRef = useRef(active)
+  const bigRef = useRef(big)
+  const songIdRef = useRef(song?.id)
+  activeRef.current = active
+  bigRef.current = big
+
+  const scrollToActive = useCallback((behavior = 'smooth') => {
+    const el = ref.current
+    const i = activeRef.current
+    if (!el || i < 0) return
+    const line = el.querySelector(`[data-i="${i}"]`)
+    if (!line) return
+    // 不用 line.offsetTop：滚动容器未定位时它会相对外层定位祖先，把标题 / 翻译工具条算进去
+    const box = el.getBoundingClientRect()
+    const lineTop = line.getBoundingClientRect().top - box.top + el.scrollTop
+    const top = lyricScrollTarget({
+      lineTop,
+      viewportHeight: el.clientHeight,
+      scrollHeight: el.scrollHeight,
+      anchor: bigRef.current ? 0.38 : 0.32,
+    })
+    el.scrollTo({ top, behavior })
+  }, [])
 
   useEffect(() => {
     const el = ref.current
-    if (!el || active < 0 || Date.now() - userScroll.current < 3000) return
-    const line = el.querySelector(`[data-i="${active}"]`)
-    if (line) el.scrollTo({ top: line.offsetTop - el.clientHeight * (big ? 0.38 : 0.32), behavior: 'smooth' })
-  }, [active, big])
+    if (!el || active < 0 || loading || loadedId !== song?.id) return
+    if (song?.id !== songIdRef.current) {
+      // 切歌后当前句下标可能没变（例如都是第一句），仍要回到新歌的当前句，且不做长距离平滑滚动
+      songIdRef.current = song?.id
+      userScroll.current = 0
+      clearTimeout(resumeTimer.current)
+      resumeTimer.current = 0
+      scrollToActive('auto')
+      return
+    }
+    if (Date.now() - userScroll.current < 3000) return
+    clearTimeout(resumeTimer.current)
+    resumeTimer.current = 0
+    scrollToActive('smooth')
+  }, [active, big, song?.id, loadedId, lines, loading, scrollToActive])
+
+  // 用户手动滚动（macOS 触控板惯性会持续发 wheel）停止约 3 秒后恢复跟随；
+  // 即使当前句还没变，也会回到当前句，不会停在用户滚到的位置等下一句。
+  const onWheelScroll = () => {
+    userScroll.current = Date.now()
+    clearTimeout(resumeTimer.current)
+    resumeTimer.current = setTimeout(() => {
+      resumeTimer.current = 0
+      if (Date.now() - userScroll.current >= 3000) scrollToActive('smooth')
+    }, 3200)
+  }
+
+  useEffect(() => () => {
+    clearTimeout(resumeTimer.current)
+    cancelAnimationFrame(raf.current)
+  }, [])
 
   // 翻译显隐时译文行高度会连续变化，其余歌词随之平移。
   // 这里在动画全程逐帧补偿滚动，把当前句原文锚定在原位置。
@@ -357,14 +408,24 @@ export function LyricsView({ song, big = false }) {
     if (el) {
       let i = active
       if (i < 0) {
+        // 不能用 offsetTop：它相对外层定位祖先，包含面板标题与工具条高度
+        const top = el.getBoundingClientRect().top
         for (const k of el.querySelectorAll('.lyric-line')) {
-          if (k.offsetTop + k.offsetHeight > el.scrollTop) { i = +k.dataset.i; break }
+          if (k.getBoundingClientRect().bottom > top) { i = +k.dataset.i; break }
         }
       }
       const line = i >= 0 ? el.querySelector(`[data-i="${i}"] .lt-main`) : null
       if (line) anchor.current = { i, top: line.getBoundingClientRect().top }
     }
     toggleTranslation()
+  }
+
+  const seekLine = (l) => {
+    if (!synced || l.time < 0) return
+    userScroll.current = 0
+    clearTimeout(resumeTimer.current)
+    resumeTimer.current = 0
+    seek(l.time)
   }
 
   if (!song) return <div className="lyrics-empty">未在播放</div>
@@ -389,7 +450,7 @@ export function LyricsView({ song, big = false }) {
       <div
         className={`lyrics ${big ? 'big' : ''} ${synced ? 'synced' : ''}`}
         ref={ref}
-        onWheel={() => (userScroll.current = Date.now())}
+        onWheel={onWheelScroll}
       >
         <div className="lyrics-pad" />
         {lines.map((l, i) => {
@@ -400,7 +461,7 @@ export function LyricsView({ song, big = false }) {
               data-i={i}
               className={`lyric-line ${i === active ? 'active' : ''} ${i < active ? 'past' : ''} ${l.translation ? 'translated' : ''} ${showTrans && l.translation ? 'show-sub' : ''}`}
               style={big && synced && i !== active ? { filter: `blur(${d * 0.6}px)` } : undefined}
-              onClick={() => synced && l.time >= 0 && (seek(l.time), (userScroll.current = 0))}
+              onClick={() => seekLine(l)}
             >
               <span className="lt-main" style={synced && i === active ? { '--lp': progress } : undefined}>{l.text || '♪'}</span>
               {l.translation && <span className="lt-sub-wrap" aria-hidden={!showTrans}><span className="lt-sub">{l.translation}</span></span>}

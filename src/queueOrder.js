@@ -12,6 +12,17 @@ export function buildShuffleOrder(length, startIndex) {
 }
 
 /**
+ * 顺序模式下从选中曲目开始循环排列（original 下标数组）：选中项在队首，随后按原顺序接
+ * 列表其余歌曲，末尾回到列表开头。海报墙点击任意封面时，即使选中曲目在列表靠后位置，
+ * 播完它也能继续把整个当前列表放完（重复关闭时放完一轮即停，重复全部时继续循环）。
+ */
+export function buildRotatedOrder(length, startIndex) {
+  if (!(length > 0)) return []
+  const first = Number.isInteger(startIndex) && startIndex >= 0 && startIndex < length ? startIndex : 0
+  return Array.from({ length }, (_, k) => (first + k) % length)
+}
+
+/**
  * 找到 queue[index] 在 original 中对应的出现位置。
  * - originMap（随机队列持久化的下标映射）存在且有效时最准确（重启后也成立）
  * - 否则同一批对象可直接按引用匹配

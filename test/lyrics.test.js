@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../src/api.js'
-import { firstNonEmpty, hasTranslation, lineAt, lineProgress, loadLyrics, lyricFrame, lyricPlaceholder, progressBetween, toLines, withTimeout } from '../src/lyrics.js'
+import { firstNonEmpty, hasTranslation, lineAt, lineProgress, loadLyrics, lyricFrame, lyricPlaceholder, lyricScrollTarget, progressBetween, toLines, withTimeout } from '../src/lyrics.js'
 
 describe('歌词', () => {
   const lines = toLines('[00:01.00]一\n[00:05.00]二\n[00:09.00]三')
@@ -211,5 +211,19 @@ describe('歌词并发工具', () => {
   })
   it('firstNonEmpty 跳过空结果，使用第一个非空结果', async () => {
     await expect(firstNonEmpty([Promise.resolve(''), Promise.resolve('B')])).resolves.toBe('B')
+  })
+})
+
+describe('歌词自动滚动目标', () => {
+  it('把当前句放在视口 anchor 比例处', () => {
+    expect(lyricScrollTarget({ lineTop: 600, viewportHeight: 500, scrollHeight: 2000, anchor: 0.32 })).toBe(440)
+    expect(lyricScrollTarget({ lineTop: 600, viewportHeight: 500, scrollHeight: 2000, anchor: 0.38 })).toBe(410)
+  })
+
+  it('夹紧在滚动范围内（开头 / 末尾 / 异常值）', () => {
+    expect(lyricScrollTarget({ lineTop: 100, viewportHeight: 500, scrollHeight: 2000, anchor: 0.32 })).toBe(0)
+    expect(lyricScrollTarget({ lineTop: 1900, viewportHeight: 500, scrollHeight: 2000, anchor: 0.32 })).toBe(1500)
+    expect(lyricScrollTarget({ lineTop: 600, viewportHeight: 0, scrollHeight: 2000 })).toBe(0)
+    expect(lyricScrollTarget({ lineTop: NaN, viewportHeight: 500, scrollHeight: 2000 })).toBe(0)
   })
 })

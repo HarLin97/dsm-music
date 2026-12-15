@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildShuffleOrder, resolveOriginalIndex } from '../src/queueOrder.js'
+import { buildRotatedOrder, buildShuffleOrder, resolveOriginalIndex } from '../src/queueOrder.js'
 
 const song = (id, n = 0) => ({ id, title: `${id}#${n}` })
 
@@ -15,6 +15,14 @@ describe('播放队列顺序映射', () => {
     const fallback = buildShuffleOrder(3, 99)
     expect(fallback[0]).toBe(0)
     expect([...fallback].sort((a, b) => a - b)).toEqual([0, 1, 2])
+  })
+
+  it('顺序循环排列从选中曲目开始，末尾回到列表开头', () => {
+    expect(buildRotatedOrder(5, 2)).toEqual([2, 3, 4, 0, 1])
+    expect(buildRotatedOrder(5, 0)).toEqual([0, 1, 2, 3, 4])
+    expect(buildRotatedOrder(4, 3)).toEqual([3, 0, 1, 2])
+    expect(buildRotatedOrder(0, 0)).toEqual([])
+    expect(buildRotatedOrder(3, 99)).toEqual([0, 1, 2])
   })
 
   it('同一批对象按引用区分重复歌曲的出现位置', () => {

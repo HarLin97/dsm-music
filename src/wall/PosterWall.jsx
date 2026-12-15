@@ -451,7 +451,8 @@ export default function PosterWall() {
     if (item.kind === 'song') {
       const items = allRef.current
       if (item.sourceIndex >= 0 && item.sourceIndex < items.length) {
-        p.play(items.map((entry) => entry.song), item.sourceIndex)
+        // 当前列表整体入队：选中曲目排在最前，顺序模式下播完后接着播列表其余歌曲
+        p.play(items.map((entry) => entry.song), item.sourceIndex, { wrap: true })
       }
       return
     }

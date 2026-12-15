@@ -238,7 +238,7 @@ h1, h2 { margin: 0; }
   container: pb / inline-size;
   display: grid; align-items: center; gap: 16px; padding: 0 20px; min-width: 0;
   grid-template-columns: minmax(0, 1fr) minmax(280px, min(40%, 600px)) minmax(0, 1fr);
-  border-top: 1px solid var(--sep); background: var(--bar-bg);
+  border-top: 1px solid var(--sep); background: var(--bar-bg); color: var(--text);
   backdrop-filter: saturate(180%) blur(24px); z-index: 5;
 }
 .pb-left { display: flex; align-items: center; gap: 12px; min-width: 0; }
